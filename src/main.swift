@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
 let APP_NAME = (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "Rin"
 let DISPLAY_NAME = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? APP_NAME
 let APP_VERSION = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?"
-let ENGINE_VERSION = "2.1"
+let ENGINE_VERSION = "2.2"
 
 // ==== 調整パラメータ（設定画面から変更可・UserDefaultsに保存） =================
 var THUMB_RATIO: Double = 0.60            // 親指が先（Space→文字）の重なり割合

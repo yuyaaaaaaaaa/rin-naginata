@@ -248,7 +248,7 @@ final class ChordEngine {
                     let symmetric = mx > 0 && mn / mx >= judge.p.charRatio
                     let held3 = [h, b].allSatisfy { $0.up == nil || $0.up! > c.down }
                     if (v1 && v2 && v3) || (symmetric && held3) {
-                        out.append(.chord(keys)); consume(h); consume(b); consume(c)
+                        out.append(.chord(keys)); consumeChord([h, b, c])
                         decided = true
                         break outer
                     }
@@ -284,7 +284,7 @@ final class ChordEngine {
                 break
             }
             if let b = partner {
-                out.append(.chord([h.code, b.code])); consume(h); consume(b)
+                out.append(.chord([h.code, b.code])); consumeChord([h, b])
                 holdAfter([h.code, b.code], h, b)
                 continue
             }
@@ -326,9 +326,19 @@ final class ChordEngine {
             if let lu = L.up, !live.contains(where: { $0.down > L.down && $0.down < lu }) { linger[c] = nil }
         }
     }
-    private func consume(_ k: KeyPress) {
-        if k.code == space && k.up == nil && pressed.contains(space) { k.shift = true }   // 連続シフト
-        else { k.done = true }
+    /// 和音に使ったキーを使用済みにする。Space は、押されたままか、押下中に押された未判定のキーが残っていれば
+    /// 連続シフトとして残す（例: Space を押したまま F→A と打ち、F を離しきる前に Space を離しても「ませ」になる）
+    private func consumeChord(_ keys: [KeyPress]) {
+        for k in keys {
+            if k.code == space && (spaceStillHeld(k) || hasPendingUnder(k, besides: keys)) { k.shift = true }
+            else { k.done = true }
+        }
+    }
+    private func spaceStillHeld(_ k: KeyPress) -> Bool { k.up == nil && pressed.contains(space) }
+    /// 離された Space の押下中に押され、まだ判定が済んでいないキーがあるか（和音の相手 besides は除く）
+    private func hasPendingUnder(_ k: KeyPress, besides: [KeyPress]) -> Bool {
+        guard let up = k.up else { return false }
+        return buf.contains { x in !x.done && x.down > k.down && x.down < up && !besides.contains { $0 === x } }
     }
     private func schedule(_ now: UInt64) {
         gcLinger()

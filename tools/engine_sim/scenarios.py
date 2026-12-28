@@ -5,7 +5,7 @@ from new_engine import NewEngine
 import os
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.join(HERE,'..','..')
 LAY17=os.path.join(ROOT,'resources','layouts','naginata_v17.json'); EDIT_AUTHOR=os.path.join(ROOT,'resources','edit_presets','author_example.json')
-R,F,J,K,L,I,D,SP,Q,E,V,M,O=15,3,38,40,37,34,2,49,12,14,9,46,31
+R,F,J,K,L,I,D,SP,Q,E,V,M,O,A=15,3,38,40,37,34,2,49,12,14,9,46,31,0
 def seq(*items):
     """('t', key, down, up) の列から DN/UP イベントを作る"""
     ev=[]
@@ -24,6 +24,10 @@ SC=[ # (名前, イベント, v17期待, v18期待)
  ('同時押し しょ（し＋よ=I）', seq((R,0,120),(I,10,125)), 'しょ','しょ'),
  ('センターシフト Space→F（ま）', seq((SP,0,150),(F,40,120)), 'ま','ま'),
  ('連続シフト Space押しっぱなしで F,J,K', seq((SP,0,400),(F,40,110),(J,150,220),(K,260,330)), 'まのも','まのも'),
+ ('連続シフト F より先に Space を離す（ませ）', seq((SP,0,200),(F,40,215),(A,140,260)), 'ませ','ませ'),
+ ('連続シフト J より先に Space を離す（のも）', seq((SP,0,200),(J,40,215),(K,140,260)), 'のも','のも'),
+ ('連続シフト 3字とも残ったまま Space を離す（ませの）', seq((SP,0,260),(F,40,270),(A,120,280),(J,200,320)), 'ませの','ませの'),
+ ('Space を離したあとの文字はシフトしない（まろ）', seq((SP,0,150),(F,40,170),(A,155,240)), 'まろ','まろ'),
  ('文字→親指 F先・Space後 重なり88%（ま）', seq((F,0,120),(SP,15,170)), 'ま','ま'),
  ('文字直後の変換Space（か＋変換）', seq((F,0,90),(SP,80,160)), 'か␣','か␣'),
  ('濁音 J+F（が）', seq((F,0,100),(J,15,110)), 'が','が'),

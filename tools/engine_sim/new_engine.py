@@ -113,7 +113,7 @@ class NewEngine:
                     sym=max(e)>0 and min(e)/max(e)>=s.p['CHAR_RATIO']
                     held3=all(k.up is None or k.up>c.down for k in (h,b))
                     if (all(v) or (sym and held3)):
-                        s.emit(('chord',keys),now); s._consume(h); s._consume(b); s._consume(c)
+                        s.emit(('chord',keys),now); s._consume_chord([h,b,c])
                         decided=True; break
                 if decided: break
             if decided: continue
@@ -138,7 +138,7 @@ class NewEngine:
                     return
                 chord=b; break
             if chord is not None:
-                s.emit(('chord',frozenset((h.code,chord.code))),now); s._consume(h); s._consume(chord)
+                s.emit(('chord',frozenset((h.code,chord.code))),now); s._consume_chord([h,chord])
                 s._hold_after(frozenset((h.code,chord.code)),(h,chord))
                 continue
             # (2b) 和音のあとも押されたままのキーと組む（例: J を押したまま F,F → がが / J を押したまま E → で）
@@ -171,10 +171,16 @@ class NewEngine:
         live=[k for k in s.buf if not k.done]
         for c,L in list(s.linger.items()):
             if L.up is not None and not any(L.down<k.down<L.up for k in live): del s.linger[c]
-    def _consume(s,k):
-        if k.code==SPACE and k.up is None and SPACE in s.pressed: k.shift=True   # 連続シフト
-        else: k.done=True
-        if k.done and k.up is not None: pass
+    def _consume_chord(s,keys):
+        """和音に使ったキーを使用済みにする。Space は、押されたままか、押下中に押された未判定のキーが残っていれば
+        連続シフトとして残す（例: Space を押したまま F→A と打ち、F を離しきる前に Space を離しても「ませ」になる）"""
+        for k in keys:
+            if k.code==SPACE and (s._space_still_held(k) or s._has_pending_under(k,keys)): k.shift=True
+            else: k.done=True
+    def _space_still_held(s,k): return k.up is None and SPACE in s.pressed
+    def _has_pending_under(s,k,besides):
+        """離された Space の押下中に押され、まだ判定が済んでいないキーがあるか（和音の相手 besides は除く）"""
+        return k.up is not None and any(not x.done and k.down<x.down<k.up and all(x is not y for y in besides) for x in s.buf)
     def _schedule(s,now):
         s._gc()
         best=None; live=[k for k in s.buf if not k.done]
