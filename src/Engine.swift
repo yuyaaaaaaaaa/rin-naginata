@@ -23,13 +23,13 @@ let NS_PER_MS: Double = 1_000_000
 /// 判定パラメータ（設定画面のスライダーと対応）
 struct JudgeParams {
     var thumbRatio: Double = 0.60          // 親指が先（Space→文字）の重なり割合
-    var charThenThumbRatio: Double = 0.80  // 文字が先（文字→Space）の重なり割合
+    var charThenThumbRatio: Double = 1.00  // 文字が先（文字→Space）の重なり割合
     var charRatio: Double = 0.60           // 文字同士の重なり割合（後キー基準）
     var shorterLo: Double = 0.60           // 文字同士の第2判定: 短い方基準の下限
     var shorterHi: Double = 0.90           //  〃 上限（内包型ロールの除外）
     var shorterMinOvMs: Double = 40        //  〃 最小重なり[ms]
     var shorterNestCapMs: Double = 200     //  〃 上限超でも両キーの押下がこれ以下なら成立（短い完全同時押し）
-    var thumbOverlapOkMs: Double = 25      // Space先行の絶対重なり救済[ms]（0で無効）
+    var thumbOverlapOkMs: Double = 18      // Space先行の絶対重なり救済[ms]（0で無効）
     var rolloverGuardMs: Double = 12       // 誤和音ガード[ms]
     var editPairMs: Double = 60            // 編集モード: アンカー2キーの押下時刻差の上限[ms]
     var timerMarginMs: Double = 1          // 確定タイマーの余裕[ms]

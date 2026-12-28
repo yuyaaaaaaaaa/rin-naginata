@@ -29,13 +29,13 @@ let ENGINE_VERSION = "2.2"
 
 // ==== 調整パラメータ（設定画面から変更可・UserDefaultsに保存） =================
 var THUMB_RATIO: Double = 0.60            // 親指が先（Space→文字）の重なり割合
-var CHAR_THEN_THUMB_RATIO: Double = 0.80  // 文字が先（文字→Space）の重なり割合
+var CHAR_THEN_THUMB_RATIO: Double = 1.00  // 文字が先（文字→Space）の重なり割合
 var CHAR_RATIO: Double = 0.60             // 文字同士の重なり割合（後キー基準）
 var CHAR_SHORTER_LO: Double = 0.60        // 文字同士の第2判定: 短い方基準の下限
 var CHAR_SHORTER_HI: Double = 0.90        //  〃 上限（内包型ロール除外）
 var CHAR_SHORTER_MIN_OV_MS: Double = 40   //  〃 最小重なり[ms]
 var CHAR_SHORTER_NEST_CAP_MS: Double = 200 //  〃 上限超（完全内包型）でも、両キーの押下がこれ以下なら成立（短い完全同時押しの救済）
-var THUMB_OVERLAP_OK_MS: Double = 25      // Space先行の絶対重なり救済[ms]（0で無効）
+var THUMB_OVERLAP_OK_MS: Double = 18      // Space先行の絶対重なり救済[ms]（0で無効）
 var ROLLOVER_GUARD_MS: Double = 12        // 誤和音ガード[ms]
 var EDIT_PAIR_MS: Double = 60             // 編集モード: アンカー同時押し判定[ms]
 var HOLD_CHORD = true                     // 押したままの相方（J を押したまま F,F → がが）。UserDefaults の holdChord
@@ -50,13 +50,13 @@ struct Param {
 }
 let params: [Param] = [
     Param(key: "thumbRatio",      label: "親指→文字 重なり割合",        lo: 0.30, hi: 0.90, def: 0.60, isPercent: true,  get: { THUMB_RATIO },            set: { THUMB_RATIO = $0 }),
-    Param(key: "charThenThumb",   label: "文字→親指 重なり割合",        lo: 0.50, hi: 1.00, def: 0.80, isPercent: true,  get: { CHAR_THEN_THUMB_RATIO },  set: { CHAR_THEN_THUMB_RATIO = $0 }),
+    Param(key: "charThenThumb",   label: "文字→親指 重なり割合",        lo: 0.50, hi: 1.00, def: 1.00, isPercent: true,  get: { CHAR_THEN_THUMB_RATIO },  set: { CHAR_THEN_THUMB_RATIO = $0 }),
     Param(key: "charRatio",       label: "文字同士 重なり割合",          lo: 0.30, hi: 0.90, def: 0.60, isPercent: true,  get: { CHAR_RATIO },             set: { CHAR_RATIO = $0 }),
     Param(key: "charShortLo",     label: "文字同士 第2判定 下限",        lo: 0.30, hi: 0.90, def: 0.60, isPercent: true,  get: { CHAR_SHORTER_LO },        set: { CHAR_SHORTER_LO = $0 }),
     Param(key: "charShortHi",     label: "文字同士 第2判定 上限",        lo: 0.60, hi: 1.00, def: 0.90, isPercent: true,  get: { CHAR_SHORTER_HI },        set: { CHAR_SHORTER_HI = $0 }),
     Param(key: "charShortMinOv",  label: "文字同士 第2判定 最小重なり",   lo: 0,    hi: 100,  def: 40,   isPercent: false, get: { CHAR_SHORTER_MIN_OV_MS }, set: { CHAR_SHORTER_MIN_OV_MS = $0 }),
     Param(key: "charShortNestCap", label: "第2判定 短同時押しの押下上限",  lo: 100,  hi: 400,  def: 200,  isPercent: false, get: { CHAR_SHORTER_NEST_CAP_MS }, set: { CHAR_SHORTER_NEST_CAP_MS = $0 }),
-    Param(key: "thumbOvOk",       label: "Space先行の絶対重なり救済",     lo: 0,    hi: 100,  def: 25,   isPercent: false, get: { THUMB_OVERLAP_OK_MS },    set: { THUMB_OVERLAP_OK_MS = $0 }),
+    Param(key: "thumbOvOk",       label: "Space先行の絶対重なり救済",     lo: 0,    hi: 100,  def: 18,   isPercent: false, get: { THUMB_OVERLAP_OK_MS },    set: { THUMB_OVERLAP_OK_MS = $0 }),
     Param(key: "rolloverGuard",   label: "誤和音ガード",                lo: 0,    hi: 40,   def: 12,   isPercent: false, get: { ROLLOVER_GUARD_MS },      set: { ROLLOVER_GUARD_MS = $0 }),
     Param(key: "editPair",        label: "編集モード同時押し判定",        lo: 20,   hi: 150,  def: 60,   isPercent: false, get: { EDIT_PAIR_MS },           set: { EDIT_PAIR_MS = $0 }),
 ]
