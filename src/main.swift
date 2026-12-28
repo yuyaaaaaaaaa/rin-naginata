@@ -1297,7 +1297,7 @@ final class KeyboardEditorWindowController: NSWindowController {
         }
         let a = NSAlert()
         a.messageText = f.isEmpty ? "\(keyCap(code)) キー（単打）" : "\(f.sorted().map(keyCap).joined(separator: "＋"))＋\(keyCap(code))"
-        a.informativeText = "一覧から機能を選ぶか、記法で直接入力してください。\n記法: 「文字」=文字を出す / cmd+z / shift+8 / 左*5（5回）/ Enter?（?=かな入力時のみ）/ key98（キーコード）"
+        a.informativeText = "一覧から機能を選ぶか、記法で直接入力してください。複数のキーは半角スペースで区切ります（例: z .）。\n記法: 「文字」=文字を出す / cmd+z / shift+8 / 左*5（5回）/ Enter?（?=かな入力時のみ）/ key98（キーコード）"
         let box = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 60))
         let menu = NSPopUpButton(frame: NSRect(x: 0, y: 32, width: 360, height: 26))
         menu.addItem(withTitle: "機能を選ぶ…")
@@ -1325,7 +1325,7 @@ final class KeyboardEditorWindowController: NSWindowController {
         } else {
             guard let steps = dslToSteps(field.stringValue) else {
                 let e = NSAlert(); e.messageText = DISPLAY_NAME
-                e.informativeText = "記法を解釈できませんでした。\n例: 「年」 / cmd+z / shift+8 Enter? / 左*5"
+                e.informativeText = "記法を解釈できませんでした。\n複数のキーは半角スペースで区切ります（「z.」ではなく「z .」）。\n例: 「年」 / cmd+z / shift+8 Enter? / 左*5"
                 e.runModal(); return
             }
             if f.isEmpty { baseAction[code] = steps }
@@ -1610,7 +1610,7 @@ final class EditModeEditorWindowController: NSWindowController, NSTableViewDataS
         }
         guard let steps = dslToSteps(dslField.stringValue) else {
             let e = NSAlert(); e.messageText = DISPLAY_NAME
-            e.informativeText = "出力・操作の記法を解釈できません。\n例: 「年」 / cmd+z / shift+8 Enter? / 左*5"
+            e.informativeText = "出力・操作の記法を解釈できません。\n複数のキーは半角スペースで区切ります（「z.」ではなく「z .」）。\n例: 「年」 / cmd+z / shift+8 Enter? / 左*5"
             e.runModal(); return
         }
         let sorted = captured.sorted()
