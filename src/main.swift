@@ -39,6 +39,8 @@ var THUMB_OVERLAP_OK_MS: Double = 25      // Space先行の絶対重なり救済
 var ROLLOVER_GUARD_MS: Double = 12        // 誤和音ガード[ms]
 var EDIT_PAIR_MS: Double = 60             // 編集モード: アンカー同時押し判定[ms]
 var HOLD_CHORD = true                     // 押したままの相方（J を押したまま F,F → がが）。UserDefaults の holdChord
+var CONFIRM_TOUTEN = true                 // 読点（、）を打ったらその場で確定する。UserDefaults の confirmTouten
+var CONFIRM_KUTEN = true                  // 句点（。）を打ったらその場で確定する。UserDefaults の confirmKuten
 let DEN_SHORTER = false
 
 struct Param {
@@ -62,6 +64,8 @@ func loadPrefs() {
     let ud = UserDefaults.standard
     for p in params where ud.object(forKey: p.key) != nil { p.set(ud.double(forKey: p.key)) }
     if ud.object(forKey: "holdChord") != nil { HOLD_CHORD = ud.bool(forKey: "holdChord") }
+    if ud.object(forKey: "confirmTouten") != nil { CONFIRM_TOUTEN = ud.bool(forKey: "confirmTouten") }
+    if ud.object(forKey: "confirmKuten") != nil { CONFIRM_KUTEN = ud.bool(forKey: "confirmKuten") }
 }
 
 // ==== パス ====================================================================
@@ -269,7 +273,18 @@ let charKeycode: [Character: Int] = [
 var singleRomaji: [Int64: String] = [:]
 var eisuPlain: [Int64: String] = [:]
 var eisuShift: [Int64: String] = [:]
-enum REmit { case romaji(String); case action([Step]) }
+enum REmit {
+    case romaji(String); case action([Step])
+    case touten, kuten   // 読点と句点。確定まで行うかは設定によるので、送出のたびに決める
+    var steps: [Step] {
+        switch self {
+        case .romaji: return []
+        case .action(let s): return s
+        case .touten: return CONFIRM_TOUTEN ? [K(COMMA), Kc(RET)] : [K(COMMA)]
+        case .kuten: return CONFIRM_KUTEN ? [K(PERIOD), Kc(RET)] : [K(PERIOD)]
+        }
+    }
+}
 struct RCombo { let keys: Set<Int64>; let emit: REmit; let kanaOnly: Bool }
 var releaseCombos: [RCombo] = []
 var layoutStatus = "未読込"
@@ -602,8 +617,8 @@ func buildTables() {
     if singleRomaji[41] == nil { singleRomaji[41] = "-" }
     if singleKana[41] == nil && singleRomaji[41] == "-" { singleKana[41] = "ー" }
     releaseCombos.append(RCombo(keys: [9,46],  emit: .action([K(RET)]),            kanaOnly: false))
-    releaseCombos.append(RCombo(keys: [49,9],  emit: .action([K(COMMA), Kc(RET)]), kanaOnly: true))
-    releaseCombos.append(RCombo(keys: [49,46], emit: .action([K(PERIOD), Kc(RET)]),kanaOnly: true))
+    releaseCombos.append(RCombo(keys: [49,9],  emit: .touten, kanaOnly: true))
+    releaseCombos.append(RCombo(keys: [49,46], emit: .kuten,  kanaOnly: true))
     releaseCombos.append(RCombo(keys: [5,3],  emit: .action([K(102)]), kanaOnly: false))  // g+f=英数へ
     releaseCombos.append(RCombo(keys: [38,4], emit: .action([K(104)]), kanaOnly: false))  // j+h=かなへ
     hasTriples = releaseCombos.contains { $0.keys.count == 3 }
@@ -756,7 +771,7 @@ func chordEmitter(_ keys: Set<Int64>) -> (() -> Void)? {
     for c in releaseCombos where c.keys == keys {
         if c.kanaOnly && !kanaMode { continue }
         let e = c.emit
-        return { switch e { case .romaji(let r): emitRomaji(r); case .action(let s): emitAction(s) } }
+        return { switch e { case .romaji(let r): emitRomaji(r); default: emitAction(e.steps) } }
     }
     if !kanaMode && keys.count == 2 && keys.contains(SPACE) {
         if let other = keys.first(where: { $0 != SPACE }) {
@@ -1661,6 +1676,15 @@ final class SettingsWindowController: NSWindowController {
         stack.addArrangedSubview(hold)
 
         stack.addArrangedSubview(NSBox.separator(width: 520))
+        section("句読点を打ったときの確定")
+        let touten = NSButton(checkboxWithTitle: "読点（、）を打ったら、その場で確定する", target: self, action: #selector(confirmToutenChanged(_:)))
+        touten.state = CONFIRM_TOUTEN ? .on : .off
+        stack.addArrangedSubview(touten)
+        let kuten = NSButton(checkboxWithTitle: "句点（。）を打ったら、その場で確定する", target: self, action: #selector(confirmKutenChanged(_:)))
+        kuten.state = CONFIRM_KUTEN ? .on : .off
+        stack.addArrangedSubview(kuten)
+
+        stack.addArrangedSubview(NSBox.separator(width: 520))
         section("配列")
         let layoutRow = NSStackView()
         layoutRow.orientation = .horizontal; layoutRow.spacing = 8
@@ -1733,6 +1757,14 @@ final class SettingsWindowController: NSWindowController {
         HOLD_CHORD = (b.state == .on)
         UserDefaults.standard.set(HOLD_CHORD, forKey: "holdChord")
         syncEngineParams()
+    }
+    @objc func confirmToutenChanged(_ b: NSButton) {
+        CONFIRM_TOUTEN = (b.state == .on)
+        UserDefaults.standard.set(CONFIRM_TOUTEN, forKey: "confirmTouten")
+    }
+    @objc func confirmKutenChanged(_ b: NSButton) {
+        CONFIRM_KUTEN = (b.state == .on)
+        UserDefaults.standard.set(CONFIRM_KUTEN, forKey: "confirmKuten")
     }
     @objc func resetDefaults() {
         for p in params {
