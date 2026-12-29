@@ -41,6 +41,7 @@ var EDIT_PAIR_MS: Double = 60             // 編集モード: アンカー同時
 var HOLD_CHORD = true                     // 押したままの相方（J を押したまま F,F → がが）。UserDefaults の holdChord
 var CONFIRM_TOUTEN = true                 // 読点（、）を打ったらその場で確定する。UserDefaults の confirmTouten
 var CONFIRM_KUTEN = true                  // 句点（。）を打ったらその場で確定する。UserDefaults の confirmKuten
+var SYMBOL_FULLWIDTH = true               // 編集モードの半角記号を、かな入力時は全角で入れる。UserDefaults の symbolFullwidth
 let DEN_SHORTER = false
 
 struct Param {
@@ -66,6 +67,7 @@ func loadPrefs() {
     if ud.object(forKey: "holdChord") != nil { HOLD_CHORD = ud.bool(forKey: "holdChord") }
     if ud.object(forKey: "confirmTouten") != nil { CONFIRM_TOUTEN = ud.bool(forKey: "confirmTouten") }
     if ud.object(forKey: "confirmKuten") != nil { CONFIRM_KUTEN = ud.bool(forKey: "confirmKuten") }
+    if ud.object(forKey: "symbolFullwidth") != nil { SYMBOL_FULLWIDTH = ud.bool(forKey: "symbolFullwidth") }
 }
 
 // ==== パス ====================================================================
@@ -695,20 +697,26 @@ func emitUnicode(_ s: String) {
     e?.setIntegerValueField(.eventSourceUserData, value: SYNTH_MAGIC); e?.post(tap: .cgSessionEventTap)
 }
 func emitRomaji(_ r: String) { for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
-// 半角記号 → その記号を打つ JIS キー。かな入力時は「=」などの文字を直接差し込まず、このキーとして送る。
-// 日本語入力が自分で受け取るので、全角になり、未確定の文字の途中にも続けて入る
+// 編集モードの半角記号は、かな入力時には「=」などの文字を直接差し込まず、日本語入力にキーとして送る。
+// 日本語入力が自分で受け取るので、未確定の文字の途中にも続けて入る
 // （直接差し込んだ文字は、未確定の文字があると日本語入力に捨てられることがある）。
-// 「/」「-」は、本体のキーだと「・」「ー」になるためテンキーのキーを使う。全角になるかは日本語入力のテンキー設定による。
+// 全角（SYMBOL_FULLWIDTH）: 本体の JIS キー。「/」「-」は本体のキーだと「・」「ー」になるためテンキーのキーを使う。
+// 半角: テンキーのキー。テンキーにない記号（! など）は対応するキーがないので、文字のまま差し込む。
+// テンキーのキーが半角と全角のどちらで入るかは、日本語入力のテンキー設定による（Mozc 系の初期設定は半角）。
 // ローマ字表などで別の文字に変わるもの（括弧の [ ] { } や ~ など）は含めない。
-let symbolKey: [Character: (key: Int, flags: CGEventFlags)] = [
-    "!": (18, SFT), "#": (20, SFT), "$": (21, SFT), "%": (23, SFT), "&": (22, SFT),
-    "(": (28, SFT), ")": (25, SFT), "=": (27, SFT), "+": (41, SFT), "*": (39, SFT),
-    "<": (43, SFT), ">": (47, SFT), "?": (44, SFT),
-    "/": (75, []), "-": (78, []),
+let mainSymbolKey: [Character: Int] = [   // すべて Shift と一緒に打つ
+    "!": 18, "#": 20, "$": 21, "%": 23, "&": 22, "(": 28, ")": 25, "=": 27, "+": 41, "*": 39,
+    "<": 43, ">": 47, "?": 44,
 ]
-/// 文字列がすべて上の記号ならキー列を返す。ほかの文字が混じるときは nil（文字のまま送る）
+let keypadSymbolKey: [Character: Int] = ["=": 81, "+": 69, "*": 67, "/": 75, "-": 78]
+func symbolKey(_ ch: Character) -> (key: Int, flags: CGEventFlags)? {
+    if SYMBOL_FULLWIDTH, let k = mainSymbolKey[ch] { return (k, SFT) }
+    if let k = keypadSymbolKey[ch] { return (k, []) }
+    return nil
+}
+/// 文字列がすべてキーとして送れる記号ならキー列を返す。ほかの文字が混じるときは nil（文字のまま送る）
 func symbolKeys(_ s: String) -> [(key: Int, flags: CGEventFlags)]? {
-    let keys = s.compactMap { symbolKey[$0] }
+    let keys = s.compactMap(symbolKey)
     return !keys.isEmpty && keys.count == s.count ? keys : nil
 }
 func emitAction(_ steps: [Step]) {
@@ -1725,6 +1733,9 @@ final class SettingsWindowController: NSWindowController {
 
         stack.addArrangedSubview(NSBox.separator(width: 520))
         section("編集モード・固有名詞/矢印面などの定義")
+        let symbol = NSButton(checkboxWithTitle: "「=」「+」などの半角記号を、かな入力時は全角で入力する", target: self, action: #selector(symbolFullwidthChanged(_:)))
+        symbol.state = SYMBOL_FULLWIDTH ? .on : .off
+        stack.addArrangedSubview(symbol)
         let editInfo = NSTextField(labelWithString: "初期値は薙刀式v18公式準拠。GUIで自由に変更できます（edit_mode.json に保存）。")
         editInfo.font = NSFont.systemFont(ofSize: 11)
         editInfo.textColor = .secondaryLabelColor
@@ -1783,6 +1794,10 @@ final class SettingsWindowController: NSWindowController {
     @objc func confirmKutenChanged(_ b: NSButton) {
         CONFIRM_KUTEN = (b.state == .on)
         UserDefaults.standard.set(CONFIRM_KUTEN, forKey: "confirmKuten")
+    }
+    @objc func symbolFullwidthChanged(_ b: NSButton) {
+        SYMBOL_FULLWIDTH = (b.state == .on)
+        UserDefaults.standard.set(SYMBOL_FULLWIDTH, forKey: "symbolFullwidth")
     }
     @objc func resetDefaults() {
         for p in params {
