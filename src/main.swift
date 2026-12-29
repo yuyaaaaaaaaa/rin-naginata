@@ -695,10 +695,28 @@ func emitUnicode(_ s: String) {
     e?.setIntegerValueField(.eventSourceUserData, value: SYNTH_MAGIC); e?.post(tap: .cgSessionEventTap)
 }
 func emitRomaji(_ r: String) { for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
+// 半角記号 → その記号を打つ JIS キー。かな入力時は「=」などの文字を直接差し込まず、このキーとして送る。
+// 日本語入力が自分で受け取るので、全角になり、未確定の文字の途中にも続けて入る
+// （直接差し込んだ文字は、未確定の文字があると日本語入力に捨てられることがある）。
+// 「/」「-」は、本体のキーだと「・」「ー」になるためテンキーのキーを使う。全角になるかは日本語入力のテンキー設定による。
+// ローマ字表などで別の文字に変わるもの（括弧の [ ] { } や ~ など）は含めない。
+let symbolKey: [Character: (key: Int, flags: CGEventFlags)] = [
+    "!": (18, SFT), "#": (20, SFT), "$": (21, SFT), "%": (23, SFT), "&": (22, SFT),
+    "(": (28, SFT), ")": (25, SFT), "=": (27, SFT), "+": (41, SFT), "*": (39, SFT),
+    "<": (43, SFT), ">": (47, SFT), "?": (44, SFT),
+    "/": (75, []), "-": (78, []),
+]
+/// 文字列がすべて上の記号ならキー列を返す。ほかの文字が混じるときは nil（文字のまま送る）
+func symbolKeys(_ s: String) -> [(key: Int, flags: CGEventFlags)]? {
+    let keys = s.compactMap { symbolKey[$0] }
+    return !keys.isEmpty && keys.count == s.count ? keys : nil
+}
 func emitAction(_ steps: [Step]) {
     for s in steps {
         if !kanaMode && s.confirmOnly { continue }
-        if let t = s.text { emitUnicode(t) } else { tapKey(s.key, s.flags) }
+        if let t = s.text {
+            if kanaMode, let keys = symbolKeys(t) { for k in keys { tapKey(k.key, k.flags) } } else { emitUnicode(t) }
+        } else { tapKey(s.key, s.flags) }
     }
 }
 
