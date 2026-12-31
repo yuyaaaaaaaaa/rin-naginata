@@ -44,7 +44,7 @@ var CONFIRM_KUTEN = true                  // 句点（。）を打ったらそ�
 var SYMBOL_FULLWIDTH = true               // 編集モードの半角記号を、かな入力時は全角で入れる。UserDefaults の symbolFullwidth
 let DEN_SHORTER = false
 var KANCHOKU_ON = false                   // 漢直（漢字の直接入力）を使う。UserDefaults の kanchokuOn
-var KANCHOKU_CONVERT = true   // 漢直の前に打ったかなを、自動で変換して確定する（false: かなのまま確定）
+var KANCHOKU_CONVERT = false   // 漢直の前に打ったかなを、自動で変換して確定する（false: かなのまま確定）。誤変換も確定するので初期値はオフ
 let kanchoku = Kanchoku()                 // 漢直の判定（漢直キーと数字の連続入力の設定も持つ）
 
 struct Param {
@@ -1895,7 +1895,7 @@ final class SettingsWindowController: NSWindowController {
         let number = NSButton(checkboxWithTitle: "T（算用数字）、R＋T（漢数字）を押したまま、右手で数字を続けて打つ", target: self, action: #selector(kanchokuNumberChanged(_:)))
         number.state = kanchoku.numberHold ? .on : .off
         stack.addArrangedSubview(number)
-        let convert = NSButton(checkboxWithTitle: "漢直の前に打ったかなを、自動で変換して確定する（オフ: かなのまま確定）", target: self, action: #selector(kanchokuConvertChanged(_:)))
+        let convert = NSButton(checkboxWithTitle: "漢直の前に打ったかなを、自動で変換して確定する（試験的。誤変換も確定します）", target: self, action: #selector(kanchokuConvertChanged(_:)))
         convert.state = KANCHOKU_CONVERT ? .on : .off
         stack.addArrangedSubview(convert)
 
