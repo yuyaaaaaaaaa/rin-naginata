@@ -202,13 +202,13 @@ let defaultEditActions: [(keys: Set<Int64>, steps: [Step])] = [
     E(CV, 4,  [K(8, CMD)]),                          // H: コピー
     E(CV, 38, [K(LEFT)]),                            // J: ←
     E(CV, 40, [K(RIGHT)]),                           // K: →
-    E(CV, 37, Array(repeating: K(LEFT, SFT), count: 7)),  // L: shift+← ×7
-    E(CV, 41, Array(repeating: K(RIGHT, SFT), count: 7)), // ;: shift+→ ×7
+    E(CV, 37, [K(LEFT, CMD), K(RIGHT, [CMD, SFT])]), // L: 一行選択
+    E(CV, 41, [K(6, [CMD, SFT])]),                   // ;: リドゥ
     E(CV, 45, [K(RIGHT, [CMD, SFT])]),               // N: 行末まで選択
     E(CV, 46, [K(LEFT, SFT)]),                       // M: shift+←
     E(CV, 43, [K(RIGHT, SFT)]),                      // ,: shift+→
-    E(CV, 47, [K(LEFT, CMD), K(RIGHT, [CMD, SFT])]), // .: 一行選択
-    E(CV, 44, [K(6, [CMD, SFT])]),                   // /: リドゥ
+    E(CV, 47, Array(repeating: K(LEFT, SFT), count: 7)),  // .: shift+← ×7
+    E(CV, 44, Array(repeating: K(RIGHT, SFT), count: 7)), // /: shift+→ ×7
     // ---- J+K + 左手: 記号1（「・」以外は確定入り）。E は外来音「ディ」と重なるため不使用 ----
     E(JK, 12, [K(DOWN, CMD)]),                       // Q: 最新の位置へ（ファイル末尾）
     E(JK, 13, [T("／")]),                            // W: ／
