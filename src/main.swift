@@ -943,6 +943,8 @@ func onKeyDown(_ code: Int64, isRepeat: Bool) {
     if isRepeat {
         if let s = editRepeat[code] { emitAction(s); return }
         // 操作キー（BSなど）の長押しリピート
+        // （T を押したまま数字を打つ設定のときは、T の長押しは数字の待ち受けなので繰り返さない）
+        if KANCHOKU_ON && kanchoku.numberHold && code == Kanchoku.keyT { return }
         if kanaMode, let a = baseAction[code], engine.takeLoneHeld(code) {
             dbg("  長押しリピート \(nm(code))")
             emitAction(a); editRepeat[code] = a
@@ -966,7 +968,7 @@ func onKeyUp(_ code: Int64) {
 /// 漢直の処理。漢直で使ったキーなら true（ふだんの処理には渡さない）
 func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
     if !down {
-        switch kanchoku.keyUp(code) {
+        switch kanchoku.keyUp(code, at: nowNs()) {
         case .pass: return false
         case .tapTrigger: dbg("  漢直キー単独"); tapKey(Int(code))
         default: break
@@ -975,11 +977,11 @@ func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
     }
     guard KANCHOKU_ON else { return false }
     // 英数入力中は、漢直キーも本来の働き（かな・英数の切り替え）をする
-    if !isRepeat && (code == kanchoku.trigger || kanchoku.prefix != nil || kanchoku.held || kanchoku.numberHold) {
+    if !isRepeat && (code == kanchoku.trigger || kanchoku.prefix != nil || kanchoku.held || kanchoku.numberHold || kanchoku.counting || code == Kanchoku.keyT) {
         detectKanaMode(); engine.kanaMode = kanaMode
         if !kanaMode { kanchoku.reset(); return false }
     }
-    switch kanchoku.keyDown(code, isRepeat: isRepeat, isPressed: engine.isPressed, takeHeld: engine.takeHeld) {
+    switch kanchoku.keyDown(code, isRepeat: isRepeat, at: nowNs(), isPressed: engine.isPressed, takeHeld: engine.takeHeld) {
     case .pass: return false
     case .emit(let s):
         dispatch(engine.flush(at: nowNs()))

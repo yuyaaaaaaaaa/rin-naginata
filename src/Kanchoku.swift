@@ -75,18 +75,25 @@ final class Kanchoku {
     private(set) var prefix: Int64? = nil  // 打ち終えた前置キー（2打目待ち）
     private var swallowed: Set<Int64> = [] // 漢直で使ったので、離したときも飲み込むキー
     private var numberKeys: Set<Int64> = []  // 数字の連続入力に使っている左手のキー
+    private var tappedAt: UInt64? = nil      // 漢直キーを単独で押して離した時刻
+    /// 漢直キーを離した直後に T を打っても、押しながら打ったものとみなす時間。
+    /// T の単打は文字ではなく操作や記号で、かなの打ち始めと紛れないので、T だけの扱いにする
+    static let tapGraceNs: UInt64 = 150_000_000
+    var counting: Bool { !numberKeys.isEmpty }
 
-    func reset() { held = false; struck = false; prefix = nil; swallowed.removeAll(); numberKeys.removeAll() }
+    func reset() { tappedAt = nil; held = false; struck = false; prefix = nil; swallowed.removeAll(); numberKeys.removeAll() }
     func cancelPrefix() { prefix = nil }
 
     private func face(_ p: Int64) -> KanchokuFace? { faces.first { $0.prefix.contains(p) } }
 
     /// takeHeld: 同時打鍵エンジンで「押したまま、まだ何も出していない」キーがちょうど keys だけなら引き取る（数字の連続入力用）
-    func keyDown(_ code: Int64, isRepeat: Bool = false, isPressed: (Int64) -> Bool = { _ in false },
+    func keyDown(_ code: Int64, isRepeat: Bool = false, at t: UInt64 = 0, isPressed: (Int64) -> Bool = { _ in false },
                  takeHeld: (Set<Int64>) -> Bool = { _ in false }) -> Action {
         if isRepeat { return swallowed.contains(code) ? .swallow : .pass }
+        let tapped = tappedAt
+        tappedAt = nil
         if code == trigger {
-            held = true; struck = false; prefix = nil
+            held = true; struck = false; prefix = nil; numberKeys.removeAll()
             swallowed.insert(code)
             return .swallow
         }
@@ -95,8 +102,16 @@ final class Kanchoku {
             guard KANCHOKU_GRID.contains(code) else { return .pass }   // Space・Enter などは、取り消したうえでふだんの処理へ
             swallowed.insert(code)
             if code == p { return .cancel }                            // 同じ前置キーの2連打＝取り消し
-            if let s = face(p)?.keys[code] { return .emit(s) }
+            if let s = face(p)?.keys[code] {
+                // 数字の面では、前置キーを押したままなら続けて数字を打てる
+                if (p == Kanchoku.keyT || p == Kanchoku.keyR) && swallowed.contains(p) { numberKeys = [p] }
+                return .emit(s)
+            }
             return .swallow
+        }
+        if counting, let s = numberText(code, isPressed, takeHeld) { swallowed.insert(code); return .emit(s) }
+        if !held, code == Kanchoku.keyT, let tp = tapped, t >= tp, t - tp <= Kanchoku.tapGraceNs, face(code) != nil {
+            prefix = code; swallowed.insert(code); return .swallow
         }
         if held {
             let first = !struck
@@ -108,11 +123,12 @@ final class Kanchoku {
         if numberHold, let s = numberText(code, isPressed, takeHeld) { swallowed.insert(code); return .emit(s) }
         return .pass
     }
-    func keyUp(_ code: Int64) -> Action {
+    func keyUp(_ code: Int64, at t: UInt64 = 0) -> Action {
         if numberKeys.contains(code) { numberKeys.removeAll() }
         guard swallowed.remove(code) != nil else { return .pass }
         if code == trigger {
             held = false
+            if !struck { tappedAt = t }
             return struck ? .swallow : .tapTrigger
         }
         return .swallow
