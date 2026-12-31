@@ -7,7 +7,8 @@
 //  ・2打目は、漢直キーを離したあとでもよい
 //  ・同じ前置キーを2回打つと取り消し。漢直キーを押した直後の U も取り消し
 //  ・漢直キーを単独で押して離したときは、そのキーの本来の働き（かな・英数の切り替え）をする
-//  ・（任意）T または R＋T を押したまま右手で打つと、数字を続けて入力できる
+//  ・T（算用数字）、R＋T（漢数字）を押したまま右手で打つと、漢直キーなしで数字を続けて入力できる
+//  ・漢直キーを押しながら T または R を打ったときも、押し続けている間は数字を続けて入力できる
 //
 // 打つ順番だけで決まり、押している時間は関係しない。同時打鍵の判定（Engine.swift）とは独立に動く。
 // -----------------------------------------------------------------------------
@@ -68,7 +69,6 @@ final class Kanchoku {
 
     var faces: [KanchokuFace] = []
     var trigger: Int64 = 104       // 漢直キー（初期値はかなキー）
-    var numberHold = false         // T／R＋T を押したまま右手で数字を続けて打つ
 
     private(set) var held = false          // 漢直キーを押している
     private var struck = false             // 漢直キーを押してから、ほかのキーを打った
@@ -120,7 +120,7 @@ final class Kanchoku {
             if first && code == Kanchoku.keyU { swallowed.insert(code); return .cancel }
             return .pass     // 送り仮名を早めに打ったときに、かなが消えないようにする
         }
-        if numberHold, let s = numberText(code, isPressed, takeHeld) { swallowed.insert(code); return .emit(s) }
+        if let s = numberText(code, isPressed, takeHeld) { swallowed.insert(code); return .emit(s) }
         return .pass
     }
     func keyUp(_ code: Int64, at t: UInt64 = 0) -> Action {

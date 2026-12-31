@@ -13,8 +13,8 @@ let name = Dictionary(uniqueKeysWithValues: code.map { ($1, $0) })
 
 /// 例: "漢+ F J 漢-"。「+」押す /「-」離す / 記号なし=押して離す /「!」長押しの繰り返し。
 /// 薙刀式へ渡ったキーは小文字で、和音は [ ] で、漢直キーの単独押しは <漢> で表す
-func run(_ script: String, number: Bool = false) -> String {
-    let k = Kanchoku(); k.faces = faces; k.numberHold = number
+func run(_ script: String) -> String {
+    let k = Kanchoku(); k.faces = faces
     let e = ChordEngine()
     e.setCombos([(keys: [49, 8], kanaOnly: true), (keys: [3, 38], kanaOnly: true)])
     var out = "", t: UInt64 = 1_000_000_000
@@ -90,13 +90,12 @@ check("漢数字", run("漢+ R , R H 漢-"), "二十")
 check("前のかなが押されたままでも、かなが先", run("C+ 漢+ F J C- 漢-"), "c思")
 check("前のシフトのかなが先", run("空+ C+ 漢+ F J C- 空- 漢- L"), "[c空]思l")
 check("変換の Space が押されたままでも、変換が先", run("空+ 漢+ F J 空- 漢- L"), "空思l")
-check("数字の連続入力", run("T+ M , . T-", number: true), "１２３")
-check("数字の連続入力はロールオーバーできる", run("T+ M+ ,+ M- .+ ,- .- T-", number: true), "１２３")
-check("漢数字の連続入力", run("R+ T+ , H T- R-", number: true), "二十")
-check("連続入力のあとは薙刀式に戻る", run("T+ M T- J", number: true), "１j")
-check("T の単打はそのまま", run("T", number: true), "t")
-check("連続入力がオフなら薙刀式のまま", run("T+ M T-"), "tm")
-check("ほかのキーが先に押されていれば数字にしない", run("J+ T+ M T- J-", number: true), "jtm")
+check("数字の連続入力", run("T+ M , . T-"), "１２３")
+check("数字の連続入力はロールオーバーできる", run("T+ M+ ,+ M- .+ ,- .- T-"), "１２３")
+check("漢数字の連続入力", run("R+ T+ , H T- R-"), "二十")
+check("連続入力のあとは薙刀式に戻る", run("T+ M T- J"), "１j")
+check("T の単打はそのまま", run("T"), "t")
+check("ほかのキーが先に押されていれば数字にしない", run("J+ T+ M T- J-"), "jtm")
 check("漢直を使わなければ和音はそのまま", run("F+ J+ J- F-"), "[fj]")
 
 // ローマ字テーブル
