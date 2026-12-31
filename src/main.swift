@@ -44,7 +44,8 @@ var CONFIRM_KUTEN = true                  // 句点（。）を打ったらそ�
 var SYMBOL_FULLWIDTH = true               // 編集モードの半角記号を、かな入力時は全角で入れる。UserDefaults の symbolFullwidth
 let DEN_SHORTER = false
 var KANCHOKU_ON = false                   // 漢直（漢字の直接入力）を使う。UserDefaults の kanchokuOn
-var KANCHOKU_CONVERT = false   // 漢直の前に打ったかなを、自動で変換して確定する（false: かなのまま確定）。誤変換も確定するので初期値はオフ
+var KANCHOKU_TABLE_IMES: Set<String> = []  // 漢直の漢字をローマ字テーブルで送る（未確定のまま続ける）日本語入力。UserDefaults の kanchokuTableIMEs
+var KANCHOKU_TABLE_EXTRA = ""              // JIS 第1水準のほかに、表へ入れた文字。UserDefaults の kanchokuTableExtra
 let kanchoku = Kanchoku()                 // 漢直の判定（漢直キーと数字の連続入力の設定も持つ）
 
 struct Param {
@@ -73,7 +74,8 @@ func loadPrefs() {
     if ud.object(forKey: "symbolFullwidth") != nil { SYMBOL_FULLWIDTH = ud.bool(forKey: "symbolFullwidth") }
     if ud.object(forKey: "kanchokuOn") != nil { KANCHOKU_ON = ud.bool(forKey: "kanchokuOn") }
     if ud.object(forKey: "kanchokuKey") != nil { kanchoku.trigger = Int64(ud.integer(forKey: "kanchokuKey")) }
-    if ud.object(forKey: "kanchokuConvert") != nil { KANCHOKU_CONVERT = ud.bool(forKey: "kanchokuConvert") }
+    if let a = ud.stringArray(forKey: "kanchokuTableIMEs") { KANCHOKU_TABLE_IMES = Set(a) }
+    if let t = ud.string(forKey: "kanchokuTableExtra") { KANCHOKU_TABLE_EXTRA = t }
     if ud.object(forKey: "kanchokuNumber") != nil { kanchoku.numberHold = ud.bool(forKey: "kanchokuNumber") }
 }
 
@@ -694,6 +696,7 @@ func reloadAll() -> Bool {
 var kanaMode = true
 var eisuIsABC = true   // 英数ソースがABC等の素のキーレイアウト（US解釈）か。かわせみ英字等ならfalse＝JIS強制不要
 var lastModeLog = ""
+var kanaIME = (id: "", name: "")   // 最後にかな入力で使った日本語入力（バンドルID と表示名）
 func detectKanaMode() {
     guard let src = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return }
     func prop(_ key: CFString) -> String {
@@ -707,6 +710,7 @@ func detectKanaMode() {
     let alpha = low.contains("roman") || low.contains("alphanumeric") || low.contains("ascii")
           || low.contains("abc") || low.contains("eisu")
     let newMode = ja && !alpha
+    if newMode { kanaIME = (prop(kTISPropertyBundleID), prop(kTISPropertyLocalizedName)) }
     if !newMode { eisuIsABC = sid.hasPrefix("com.apple.keylayout") }
     let shown = (mode.isEmpty ? sid : mode)
     if shown != lastModeLog || newMode != kanaMode {
@@ -735,30 +739,26 @@ func emitUnicode(_ s: String) {
 var imeIdle = false
 /// 未確定の文字の有無を変えない操作（BS・カーソル移動・改行）
 let idleKeepingKeys: Set<Int> = [RET, DELk, FDEL, LEFT, RIGHT, UP, DOWN]
-/// 漢直の漢字の直後か（続くかなが送り仮名かどうかを見分ける）
-var okurigana = Okurigana()
-/// 漢直の漢字を出す。未確定の文字があると、直接差し込んだ文字は日本語入力に捨てられることがあるので、
-/// それまでのかなを変換し（KANCHOKU_CONVERT がオフなら、かなのまま）、確定してから出す。
-/// 日本語入力の外からは未確定の文字の有無が分からず、ないときに Space や Enter を送ると空白や改行が入ってしまう。
-/// そこで読点を1つ打って必ず未確定の文字がある状態にし、変換・確定してから、その読点を消す。
-func emitKanchoku(_ s: String) {
-    if !imeIdle {
-        tapKey(COMMA)
-        if KANCHOKU_CONVERT { tapKey(Int(SPACE)) }
-        tapKey(RET); tapKey(DELk)
+/// 漢直の漢字をローマ字テーブルの綴りにする。今の日本語入力で使えないとき、表にない文字があるときは nil
+func kanchokuCodes(_ s: String) -> [String]? {
+    guard KANCHOKU_TABLE_IMES.contains(kanaIME.id) else { return nil }
+    let codes = s.compactMap { ch in
+        KanchokuTable.level1.contains(ch) || KANCHOKU_TABLE_EXTRA.contains(ch) ? KanchokuTable.code(for: ch) : nil
     }
+    return codes.count == s.count ? codes : nil
+}
+/// 漢直の漢字を出す。
+/// ローマ字テーブルに漢直の行を足した日本語入力では、その綴りを打つ。漢字は前後のかなと一緒に未確定のまま続く。
+/// それ以外では、直接差し込む。未確定の文字があると、差し込んだ文字は日本語入力に捨てられることがあるので、先に確定する。
+/// 日本語入力の外からは未確定の文字の有無が分からず、ないときに Enter を送ると改行になってしまう。
+/// そこで読点を1つ打って必ず未確定の文字がある状態にし、Enter で確定してから、その読点を消す。
+func emitKanchoku(_ s: String) {
+    if let codes = kanchokuCodes(s) { codes.forEach(emitRomaji); return }
+    if !imeIdle { tapKey(COMMA); tapKey(RET); tapKey(DELk) }
     emitUnicode(s)
     imeIdle = true
-    okurigana.start(after: s)
 }
-func emitRomaji(_ r: String) {
-    // 漢直の漢字に続く送り仮名は、あとで変換されないように、その場でかなのまま確定する
-    let okuri = KANCHOKU_CONVERT && imeIdle && okurigana.take { kana2romaji($0) == r }
-    if !okuri { okurigana.reset() }
-    for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } }
-    if okuri { tapKey(RET) }
-    imeIdle = okuri
-}
+func emitRomaji(_ r: String) { imeIdle = false; for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
 // 編集モードの半角記号は、かな入力時には「=」などの文字を直接差し込まず、日本語入力にキーとして送る。
 // 日本語入力が自分で受け取るので、未確定の文字の途中にも続けて入る
 // （直接差し込んだ文字は、未確定の文字があると日本語入力に捨てられることがある）。
@@ -782,7 +782,6 @@ func symbolKeys(_ s: String) -> [(key: Int, flags: CGEventFlags)]? {
     return !keys.isEmpty && keys.count == s.count ? keys : nil
 }
 func emitAction(_ steps: [Step]) {
-    okurigana.reset()
     defer {
         if steps.count == 2, kanaMode, steps[1].confirmOnly, steps[1].key == RET { imeIdle = true }   // 文字＋確定（句読点など）
         else if !steps.allSatisfy({ $0.text == nil && idleKeepingKeys.contains($0.key) }) { imeIdle = false }
@@ -857,7 +856,7 @@ func configureEngine() {
     resetEngine()
 }
 func resetEngine() {
-    kanchoku.reset(); imeIdle = false; okurigana.reset()
+    kanchoku.reset(); imeIdle = false
     engine.reset(); editRepeat.removeAll(); flushToken &+= 1
 }
 
@@ -1820,6 +1819,7 @@ final class SettingsWindowController: NSWindowController {
     let editPresetPopup = NSPopUpButton()
     let kanchokuCheck = NSButton(checkboxWithTitle: "漢直を使う", target: nil, action: nil)
     let kanchokuKeyPopup = NSPopUpButton()
+    let kanchokuTableCheck = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var statusLabel = NSTextField(labelWithString: "")
 
     convenience init() {
@@ -1895,9 +1895,14 @@ final class SettingsWindowController: NSWindowController {
         let number = NSButton(checkboxWithTitle: "T（算用数字）、R＋T（漢数字）を押したまま、右手で数字を続けて打つ", target: self, action: #selector(kanchokuNumberChanged(_:)))
         number.state = kanchoku.numberHold ? .on : .off
         stack.addArrangedSubview(number)
-        let convert = NSButton(checkboxWithTitle: "漢直の前に打ったかなを、自動で変換して確定する（試験的。誤変換も確定します）", target: self, action: #selector(kanchokuConvertChanged(_:)))
-        convert.state = KANCHOKU_CONVERT ? .on : .off
-        stack.addArrangedSubview(convert)
+        detectKanaMode()
+        kanchokuTableCheck.target = self; kanchokuTableCheck.action = #selector(kanchokuTableChanged(_:))
+        syncKanchokuTable()
+        let tableRow = NSStackView()
+        tableRow.orientation = .horizontal; tableRow.spacing = 8
+        tableRow.addArrangedSubview(kanchokuTableCheck)
+        tableRow.addArrangedSubview(NSButton(title: "ローマ字テーブルを作る…", target: self, action: #selector(makeKanchokuTable)))
+        stack.addArrangedSubview(tableRow)
 
         stack.addArrangedSubview(NSBox.separator(width: 520))
         section("配列")
@@ -1993,9 +1998,52 @@ final class SettingsWindowController: NSWindowController {
         kanchoku.reset(); kanchoku.numberHold = (b.state == .on)
         UserDefaults.standard.set(kanchoku.numberHold, forKey: "kanchokuNumber")
     }
-    @objc func kanchokuConvertChanged(_ b: NSButton) {
-        KANCHOKU_CONVERT = (b.state == .on)
-        UserDefaults.standard.set(KANCHOKU_CONVERT, forKey: "kanchokuConvert")
+    /// 「未確定のまま続ける」は日本語入力ごとの設定。最後にかな入力で使ったものを対象にする
+    var kanaIMEName: String {   // 入力モード名（「ひらがな」など）ではなく、アプリの名前を出す
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: kanaIME.id) else { return kanaIME.name }
+        return url.deletingPathExtension().lastPathComponent
+    }
+    func syncKanchokuTable() {
+        let ready = !kanaIME.id.isEmpty
+        kanchokuTableCheck.title = "漢字も未確定のまま続ける（\(ready ? kanaIMEName : "かな入力に切り替えてから開いてください")）"
+        kanchokuTableCheck.isEnabled = ready
+        kanchokuTableCheck.state = KANCHOKU_TABLE_IMES.contains(kanaIME.id) ? .on : .off
+    }
+    @objc func kanchokuTableChanged(_ b: NSButton) {
+        if b.state == .on {
+            let a = NSAlert(); a.messageText = "ローマ字テーブルを取り込みましたか？"
+            a.informativeText = "「ローマ字テーブルを作る…」で作った表を \(kanaIMEName) に取り込んでからオンにしてください。取り込んでいないと、漢字の代わりに「ｑｈ…」のような英字が入ります。"
+            a.addButton(withTitle: "取り込み済み（オンにする）"); a.addButton(withTitle: "キャンセル")
+            if a.runModal() == .alertFirstButtonReturn { KANCHOKU_TABLE_IMES.insert(kanaIME.id) }
+        } else {
+            KANCHOKU_TABLE_IMES.remove(kanaIME.id)
+        }
+        UserDefaults.standard.set(KANCHOKU_TABLE_IMES.sorted(), forKey: "kanchokuTableIMEs")
+        syncKanchokuTable()
+    }
+    /// 日本語入力から書き出したローマ字テーブルに漢直の行を足し、同じフォルダに別のファイルとして保存する
+    @objc func makeKanchokuTable() {
+        let panel = NSOpenPanel()
+        panel.message = "日本語入力のローマ字テーブルの編集画面で書き出したファイルを選んでください"
+        panel.prompt = "漢直の行を足す"
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        func alert(_ title: String, _ text: String) { let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal() }
+        let extra = Set(kanchoku.faces.flatMap { $0.keys.values }.joined()).union(KANCHOKU_TABLE_EXTRA)
+        guard let text = try? String(contentsOf: url, encoding: .utf8), let merged = KanchokuTable.merge(into: text, extra: extra) else {
+            alert("ローマ字テーブルとして読み込めないファイルでした", "日本語入力の編集画面で書き出したファイルを選んでください。元のファイルは変えていません。"); return
+        }
+        var base = url.deletingPathExtension().lastPathComponent
+        if !base.hasSuffix("_漢直") { base += "_漢直" }
+        let out = url.deletingLastPathComponent().appendingPathComponent(base + ".txt")
+        do { try merged.write(to: out, atomically: true, encoding: .utf8) } catch {
+            alert("保存できませんでした", error.localizedDescription); return
+        }
+        KANCHOKU_TABLE_EXTRA = String(extra.sorted())
+        UserDefaults.standard.set(KANCHOKU_TABLE_EXTRA, forKey: "kanchokuTableExtra")
+        NSWorkspace.shared.activateFileViewerSelecting([out])
+        alert("「\(out.lastPathComponent)」を作りました", "日本語入力のローマ字テーブルの編集画面で、このファイルを取り込んで保存してください。そのあと「漢字も未確定のまま続ける」をオンにします。")
     }
     @objc func kanchokuKeyChanged() {
         kanchoku.reset(); kanchoku.trigger = KANCHOKU_TRIGGERS[max(0, kanchokuKeyPopup.indexOfSelectedItem)].code
@@ -2221,6 +2269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleKanchoku() { setKanchoku(!KANCHOKU_ON) }
     @objc func openSettings() {
         if settingsWC == nil { settingsWC = SettingsWindowController() }
+        detectKanaMode(); settingsWC?.syncKanchokuTable()
         settingsWC?.showWindow(nil)
         settingsWC?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

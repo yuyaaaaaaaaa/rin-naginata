@@ -85,25 +85,24 @@ check("連続入力がオフなら薙刀式のまま", run("T+ M T-"), "tm")
 check("ほかのキーが先に押されていれば数字にしない", run("J+ T+ M T- J-", number: true), "jtm")
 check("漢直を使わなければ和音はそのまま", run("F+ J+ J- F-"), "[fj]")
 
-// 送り仮名: 漢字のあとに打ったかなのうち、かなのまま確定する部分
-func okuri(_ kanji: String, _ kana: String) -> String {
-    var o = Okurigana(), out = ""
-    o.start(after: kanji)
-    for c in kana { if o.take({ $0 == String(c) }) { out.append(c) } else { break } }
-    return out
-}
-check("思うのは", okuri("思", "うのは"), "う")
-check("分からない", okuri("分", "からない"), "から")
-check("分けて", okuri("分", "けて"), "け")
-check("難しいもんだい", okuri("難", "しいもんだい"), "しい")
-check("今は（送り仮名なし）", okuri("今", "はいい"), "")
-check("登録した熟語の最後の字で見る", okuri("見直", "した"), "し")
-do {
-    var o = Okurigana()
-    o.start(after: "思")
-    _ = o.take { $0 == "の" }
-    check("送り仮名でないかなのあとは見ない", "\(o.take { $0 == "う" })", "false")
-}
+// ローマ字テーブル
+check("第1水準の字数", "\(KanchokuTable.level1.count)", "2965")
+let extra = Set(faces.flatMap { $0.keys.values }.joined())
+let base = try! String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8)
+let table = KanchokuTable.merge(into: base, extra: extra)!
+let rows = table.split(separator: "\n").filter { !$0.hasPrefix("#") }.map { $0.components(separatedBy: "\t") }
+let map = Dictionary(rows.map { ($0[0], $0[1]) }, uniquingKeysWith: { _, _ in "重複" })
+let ours = rows.filter { $0[1].count == 1 && KanchokuTable.code(for: $0[1].first!) == $0[0] }
+check("漢直の綴りに重複なし", "\(Set(ours.map { $0[0] }).count)", "\(KanchokuTable.level1.union(extra).count)")
+check("元の行が残る", "\(base.split(separator: "\n").allSatisfy { table.contains($0 + "\n") })", "true")
+check("150字すべてが表で引ける", String(extra.sorted().filter { map[KanchokuTable.code(for: $0) ?? ""] != String($0) }), "")
+check("足し直しても同じ", "\(KanchokuTable.merge(into: table, extra: extra) == table)", "true")
+check("改行が CRLF でも同じ", "\(KanchokuTable.merge(into: base.replacingOccurrences(of: "\n", with: "\r\n"), extra: extra) == table)", "true")
+check("取り込める大きさ（100KB未満）", "\(table.utf8.count < 100 * 1024)", "true")
+check("元の綴りとぶつからない", "\(rows.filter { r in r[0].count > 1 && r[0].hasPrefix("q") && r[0].count < 5 && map.keys.contains { $0.count == 5 && $0.hasPrefix(r[0]) } }.count)", "0")
+check("表でないファイルは断る", "\(KanchokuTable.merge(into: "こんにちは\n", extra: []) == nil)", "true")
+check("英字・絵文字は対象外", "\(KanchokuTable.code(for: "a") == nil && KanchokuTable.code(for: "😀") == nil)", "true")
+print("表: \(rows.count) 行, \(table.utf8.count) バイト")
 
 let all = faces.flatMap { $0.keys.values }
 check("150字・重複なし", "\(all.count)/\(Set(all).count)", "150/150")
