@@ -2166,7 +2166,7 @@ extension NSBox {
 /// 漢直キーに選べるキー
 let KANCHOKU_TRIGGERS: [(label: String, code: Int64)] = [("かな", 104), ("英数", 102)]
 /// 漢直のオンオフを切り替える（設定画面とメニューの両方から呼ぶ）
-@MainActor func setKanchoku(_ on: Bool) {
+func setKanchoku(_ on: Bool) {
     KANCHOKU_ON = on
     kanchoku.reset()
     UserDefaults.standard.set(on, forKey: "kanchokuOn")
