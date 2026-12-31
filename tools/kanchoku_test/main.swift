@@ -85,6 +85,26 @@ check("連続入力がオフなら薙刀式のまま", run("T+ M T-"), "tm")
 check("ほかのキーが先に押されていれば数字にしない", run("J+ T+ M T- J-", number: true), "jtm")
 check("漢直を使わなければ和音はそのまま", run("F+ J+ J- F-"), "[fj]")
 
+// 送り仮名: 漢字のあとに打ったかなのうち、かなのまま確定する部分
+func okuri(_ kanji: String, _ kana: String) -> String {
+    var o = Okurigana(), out = ""
+    o.start(after: kanji)
+    for c in kana { if o.take({ $0 == String(c) }) { out.append(c) } else { break } }
+    return out
+}
+check("思うのは", okuri("思", "うのは"), "う")
+check("分からない", okuri("分", "からない"), "から")
+check("分けて", okuri("分", "けて"), "け")
+check("難しいもんだい", okuri("難", "しいもんだい"), "しい")
+check("今は（送り仮名なし）", okuri("今", "はいい"), "")
+check("登録した熟語の最後の字で見る", okuri("見直", "した"), "し")
+do {
+    var o = Okurigana()
+    o.start(after: "思")
+    _ = o.take { $0 == "の" }
+    check("送り仮名でないかなのあとは見ない", "\(o.take { $0 == "う" })", "false")
+}
+
 let all = faces.flatMap { $0.keys.values }
 check("150字・重複なし", "\(all.count)/\(Set(all).count)", "150/150")
 for f in faces {

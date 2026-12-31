@@ -44,6 +44,7 @@ var CONFIRM_KUTEN = true                  // 句点（。）を打ったらそ�
 var SYMBOL_FULLWIDTH = true               // 編集モードの半角記号を、かな入力時は全角で入れる。UserDefaults の symbolFullwidth
 let DEN_SHORTER = false
 var KANCHOKU_ON = false                   // 漢直（漢字の直接入力）を使う。UserDefaults の kanchokuOn
+var KANCHOKU_CONVERT = true   // 漢直の前に打ったかなを、自動で変換して確定する（false: かなのまま確定）
 let kanchoku = Kanchoku()                 // 漢直の判定（漢直キーと数字の連続入力の設定も持つ）
 
 struct Param {
@@ -72,6 +73,7 @@ func loadPrefs() {
     if ud.object(forKey: "symbolFullwidth") != nil { SYMBOL_FULLWIDTH = ud.bool(forKey: "symbolFullwidth") }
     if ud.object(forKey: "kanchokuOn") != nil { KANCHOKU_ON = ud.bool(forKey: "kanchokuOn") }
     if ud.object(forKey: "kanchokuKey") != nil { kanchoku.trigger = Int64(ud.integer(forKey: "kanchokuKey")) }
+    if ud.object(forKey: "kanchokuConvert") != nil { KANCHOKU_CONVERT = ud.bool(forKey: "kanchokuConvert") }
     if ud.object(forKey: "kanchokuNumber") != nil { kanchoku.numberHold = ud.bool(forKey: "kanchokuNumber") }
 }
 
@@ -733,15 +735,30 @@ func emitUnicode(_ s: String) {
 var imeIdle = false
 /// 未確定の文字の有無を変えない操作（BS・カーソル移動・改行）
 let idleKeepingKeys: Set<Int> = [RET, DELk, FDEL, LEFT, RIGHT, UP, DOWN]
-/// 漢直の漢字を出す。未確定の文字があると、直接差し込んだ文字は日本語入力に捨てられることがあるので、先に確定する。
-/// 日本語入力の外からは未確定の文字の有無が分からず、ないときに Enter を送ると改行になってしまう。
-/// そこで読点を1つ打って必ず未確定の文字がある状態にし、Enter で確定してから、その読点を消す。
+/// 漢直の漢字の直後か（続くかなが送り仮名かどうかを見分ける）
+var okurigana = Okurigana()
+/// 漢直の漢字を出す。未確定の文字があると、直接差し込んだ文字は日本語入力に捨てられることがあるので、
+/// それまでのかなを変換し（KANCHOKU_CONVERT がオフなら、かなのまま）、確定してから出す。
+/// 日本語入力の外からは未確定の文字の有無が分からず、ないときに Space や Enter を送ると空白や改行が入ってしまう。
+/// そこで読点を1つ打って必ず未確定の文字がある状態にし、変換・確定してから、その読点を消す。
 func emitKanchoku(_ s: String) {
-    if !imeIdle { tapKey(COMMA); tapKey(RET); tapKey(DELk) }
+    if !imeIdle {
+        tapKey(COMMA)
+        if KANCHOKU_CONVERT { tapKey(Int(SPACE)) }
+        tapKey(RET); tapKey(DELk)
+    }
     emitUnicode(s)
     imeIdle = true
+    okurigana.start(after: s)
 }
-func emitRomaji(_ r: String) { imeIdle = false; for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
+func emitRomaji(_ r: String) {
+    // 漢直の漢字に続く送り仮名は、あとで変換されないように、その場でかなのまま確定する
+    let okuri = KANCHOKU_CONVERT && imeIdle && okurigana.take { kana2romaji($0) == r }
+    if !okuri { okurigana.reset() }
+    for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } }
+    if okuri { tapKey(RET) }
+    imeIdle = okuri
+}
 // 編集モードの半角記号は、かな入力時には「=」などの文字を直接差し込まず、日本語入力にキーとして送る。
 // 日本語入力が自分で受け取るので、未確定の文字の途中にも続けて入る
 // （直接差し込んだ文字は、未確定の文字があると日本語入力に捨てられることがある）。
@@ -765,6 +782,7 @@ func symbolKeys(_ s: String) -> [(key: Int, flags: CGEventFlags)]? {
     return !keys.isEmpty && keys.count == s.count ? keys : nil
 }
 func emitAction(_ steps: [Step]) {
+    okurigana.reset()
     defer {
         if steps.count == 2, kanaMode, steps[1].confirmOnly, steps[1].key == RET { imeIdle = true }   // 文字＋確定（句読点など）
         else if !steps.allSatisfy({ $0.text == nil && idleKeepingKeys.contains($0.key) }) { imeIdle = false }
@@ -839,7 +857,7 @@ func configureEngine() {
     resetEngine()
 }
 func resetEngine() {
-    kanchoku.reset(); imeIdle = false
+    kanchoku.reset(); imeIdle = false; okurigana.reset()
     engine.reset(); editRepeat.removeAll(); flushToken &+= 1
 }
 
@@ -1877,6 +1895,9 @@ final class SettingsWindowController: NSWindowController {
         let number = NSButton(checkboxWithTitle: "T（算用数字）、R＋T（漢数字）を押したまま、右手で数字を続けて打つ", target: self, action: #selector(kanchokuNumberChanged(_:)))
         number.state = kanchoku.numberHold ? .on : .off
         stack.addArrangedSubview(number)
+        let convert = NSButton(checkboxWithTitle: "漢直の前に打ったかなを、自動で変換して確定する（オフ: かなのまま確定）", target: self, action: #selector(kanchokuConvertChanged(_:)))
+        convert.state = KANCHOKU_CONVERT ? .on : .off
+        stack.addArrangedSubview(convert)
 
         stack.addArrangedSubview(NSBox.separator(width: 520))
         section("配列")
@@ -1971,6 +1992,10 @@ final class SettingsWindowController: NSWindowController {
     @objc func kanchokuNumberChanged(_ b: NSButton) {
         kanchoku.reset(); kanchoku.numberHold = (b.state == .on)
         UserDefaults.standard.set(kanchoku.numberHold, forKey: "kanchokuNumber")
+    }
+    @objc func kanchokuConvertChanged(_ b: NSButton) {
+        KANCHOKU_CONVERT = (b.state == .on)
+        UserDefaults.standard.set(KANCHOKU_CONVERT, forKey: "kanchokuConvert")
     }
     @objc func kanchokuKeyChanged() {
         kanchoku.reset(); kanchoku.trigger = KANCHOKU_TRIGGERS[max(0, kanchokuKeyPopup.indexOfSelectedItem)].code
