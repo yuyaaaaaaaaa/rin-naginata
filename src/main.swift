@@ -969,7 +969,7 @@ func onKeyUp(_ code: Int64) {
 /// 漢直の処理。漢直で使ったキーなら true（ふだんの処理には渡さない）
 func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
     if !down {
-        switch kanchoku.keyUp(code, at: nowNs()) {
+        switch kanchoku.keyUp(code) {
         case .pass: return false
         case .tapTrigger: dbg("  漢直キー単独"); tapKey(Int(code))
         default: break
@@ -982,7 +982,7 @@ func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
         detectKanaMode(); engine.kanaMode = kanaMode
         if !kanaMode { kanchoku.reset(); return false }
     }
-    switch kanchoku.keyDown(code, isRepeat: isRepeat, at: nowNs(), isPressed: engine.isPressed, takeHeld: engine.takeHeld) {
+    switch kanchoku.keyDown(code, isRepeat: isRepeat, isPressed: engine.isPressed, takeHeld: engine.takeHeld) {
     case .pass: return false
     case .emit(let s):
         dispatch(engine.flush(at: nowNs()))

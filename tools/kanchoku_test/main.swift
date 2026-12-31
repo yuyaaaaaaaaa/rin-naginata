@@ -28,7 +28,7 @@ func run(_ script: String) -> String {
         }
     }
     func down(_ c: Int64, _ rep: Bool = false) {
-        switch k.keyDown(c, isRepeat: rep, at: t, isPressed: e.isPressed, takeHeld: e.takeHeld) {
+        switch k.keyDown(c, isRepeat: rep, isPressed: e.isPressed, takeHeld: e.takeHeld) {
         case .pass: if !rep { show(e.keyDown(c, at: t)) }
         case .emit(let s): show(e.flush(at: t)); out += s
         case .cancel: show(e.flush(at: t)); out += "×"
@@ -37,7 +37,7 @@ func run(_ script: String) -> String {
         t += 40_000_000
     }
     func up(_ c: Int64) {
-        switch k.keyUp(c, at: t) {
+        switch k.keyUp(c) {
         case .pass: show(e.keyUp(c, at: t))
         case .tapTrigger: out += "<漢>"
         default: break
@@ -46,7 +46,6 @@ func run(_ script: String) -> String {
     }
     for tok in script.split(separator: " ").map(String.init) {
         let last = tok.last!
-        if tok == "待" { t += 200_000_000; continue }
         if tok.count > 1 && "+-!".contains(last) {
             let c = code[String(tok.dropLast())]!
             if last == "+" { down(c) } else if last == "-" { up(c) } else { down(c, true) }
@@ -82,8 +81,8 @@ check("T の長押しのあとでも数字", run("漢+ T+ T! T! 漢- T! M T! , T
 check("R を押したまま続けて漢数字", run("漢+ R+ 漢- , H R-"), "二十")
 check("数字のロールオーバー", run("漢+ T+ 漢- M+ ,+ M- .+ ,- .- T-"), "１２３")
 check("数字のあとは薙刀式に戻る", run("漢+ T+ M T- 漢- J K"), "１jk")
-check("漢直キーを離した直後の T", run("漢+ 漢- T+ M , T-"), "<漢>１２")
-check("離して間が空いた T は単打", run("漢+ 漢- 待 T"), "<漢>t")
+check("漢直キーを離したあとの T は、ふだんの T", run("漢+ 漢- T"), "<漢>t")
+check("漢直キーを離したあとでも、T を押したままなら数字", run("漢+ 漢- T+ M , T-"), "<漢>１２")
 check("離した直後の J はかな", run("漢+ 漢- J"), "<漢>j")
 check("数字は二打でも", run("漢+ T M T , 漢-"), "１２")
 check("漢数字", run("漢+ R , R H 漢-"), "二十")
