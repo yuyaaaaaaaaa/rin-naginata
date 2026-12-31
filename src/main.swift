@@ -43,6 +43,8 @@ var CONFIRM_TOUTEN = true                 // 読点（、）を打ったらそ�
 var CONFIRM_KUTEN = true                  // 句点（。）を打ったらその場で確定する。UserDefaults の confirmKuten
 var SYMBOL_FULLWIDTH = true               // 編集モードの半角記号を、かな入力時は全角で入れる。UserDefaults の symbolFullwidth
 let DEN_SHORTER = false
+var KANCHOKU_ON = false                   // 漢直（漢字の直接入力）を使う。UserDefaults の kanchokuOn
+let kanchoku = Kanchoku()                 // 漢直の判定（漢直キーと数字の連続入力の設定も持つ）
 
 struct Param {
     let key: String; let label: String; let lo: Double; let hi: Double; let def: Double
@@ -68,6 +70,9 @@ func loadPrefs() {
     if ud.object(forKey: "confirmTouten") != nil { CONFIRM_TOUTEN = ud.bool(forKey: "confirmTouten") }
     if ud.object(forKey: "confirmKuten") != nil { CONFIRM_KUTEN = ud.bool(forKey: "confirmKuten") }
     if ud.object(forKey: "symbolFullwidth") != nil { SYMBOL_FULLWIDTH = ud.bool(forKey: "symbolFullwidth") }
+    if ud.object(forKey: "kanchokuOn") != nil { KANCHOKU_ON = ud.bool(forKey: "kanchokuOn") }
+    if ud.object(forKey: "kanchokuKey") != nil { kanchoku.trigger = Int64(ud.integer(forKey: "kanchokuKey")) }
+    if ud.object(forKey: "kanchokuNumber") != nil { kanchoku.numberHold = ud.bool(forKey: "kanchokuNumber") }
 }
 
 // ==== パス ====================================================================
@@ -86,6 +91,7 @@ let LOG_DIR: String = {
     return dir
 }()
 let EDIT_PATH = SUPPORT_DIR + "/edit_mode.json"
+let KANCHOKU_PATH = SUPPORT_DIR + "/kanchoku.json"
 let LOG_PATH = LOG_DIR + "/keylog.log"
 // 同梱の配列（Contents/Resources/layouts/*.json）。選ぶと設定フォルダへ書き出して使う。
 // バージョンごとに別ファイルなので、配列エディタでの変更は切り替えても失われない。
@@ -105,6 +111,33 @@ func installBundledLayout(_ name: String) -> String? {
 }
 func installDefaultLayoutIfNeeded() {
     installBundledLayout("naginata_v18")
+}
+// ---- 漢直の配列（kanchoku.json）。最初に使うときに、同梱の薙刀漢直の配列を書き出す ----
+func bundledKanchokuPath() -> String? { Bundle.main.path(forResource: "naginata_kanchoku", ofType: "json", inDirectory: "kanchoku") }
+@discardableResult
+func loadKanchoku() -> Bool {
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: KANCHOKU_PATH), let src = bundledKanchokuPath() { try? fm.copyItem(atPath: src, toPath: KANCHOKU_PATH) }
+    guard let data = fm.contents(atPath: KANCHOKU_PATH), let faces = parseKanchoku(data) else { return false }
+    kanchoku.faces = faces
+    return true
+}
+func saveKanchoku() -> Bool {
+    guard let data = serializeKanchoku(kanchoku.faces) else { return false }
+    do { try data.write(to: URL(fileURLWithPath: KANCHOKU_PATH)) } catch { return false }
+    return true
+}
+/// 薙刀漢直の配列に戻す（今の配列は kanchoku.backup.json に退避）
+func resetKanchoku() -> Bool {
+    let fm = FileManager.default
+    guard let src = bundledKanchokuPath(), let data = fm.contents(atPath: src), let faces = parseKanchoku(data) else { return false }
+    let backup = SUPPORT_DIR + "/kanchoku.backup.json"
+    if fm.fileExists(atPath: KANCHOKU_PATH) {
+        try? fm.removeItem(atPath: backup)
+        do { try fm.copyItem(atPath: KANCHOKU_PATH, toPath: backup) } catch { return false }
+    }
+    kanchoku.faces = faces
+    return saveKanchoku()
 }
 // 同梱の編集モードプリセット（Contents/Resources/edit_presets/*.json）。公式準拠は内蔵定義から生成する。
 let BUNDLED_EDIT_PRESETS: [(name: String?, label: String)] = [
@@ -696,7 +729,19 @@ func emitUnicode(_ s: String) {
     let u = Array(s.utf16); e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
     e?.setIntegerValueField(.eventSourceUserData, value: SYNTH_MAGIC); e?.post(tap: .cgSessionEventTap)
 }
-func emitRomaji(_ r: String) { for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
+/// 未確定の文字がないと言い切れるか。言い切れないときは false（漢直の漢字を出す前に、確定の手順をはさむ）
+var imeIdle = false
+/// 未確定の文字の有無を変えない操作（BS・カーソル移動・改行）
+let idleKeepingKeys: Set<Int> = [RET, DELk, FDEL, LEFT, RIGHT, UP, DOWN]
+/// 漢直の漢字を出す。未確定の文字があると、直接差し込んだ文字は日本語入力に捨てられることがあるので、先に確定する。
+/// 日本語入力の外からは未確定の文字の有無が分からず、ないときに Enter を送ると改行になってしまう。
+/// そこで読点を1つ打って必ず未確定の文字がある状態にし、Enter で確定してから、その読点を消す。
+func emitKanchoku(_ s: String) {
+    if !imeIdle { tapKey(COMMA); tapKey(RET); tapKey(DELk) }
+    emitUnicode(s)
+    imeIdle = true
+}
+func emitRomaji(_ r: String) { imeIdle = false; for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
 // 編集モードの半角記号は、かな入力時には「=」などの文字を直接差し込まず、日本語入力にキーとして送る。
 // 日本語入力が自分で受け取るので、未確定の文字の途中にも続けて入る
 // （直接差し込んだ文字は、未確定の文字があると日本語入力に捨てられることがある）。
@@ -720,6 +765,10 @@ func symbolKeys(_ s: String) -> [(key: Int, flags: CGEventFlags)]? {
     return !keys.isEmpty && keys.count == s.count ? keys : nil
 }
 func emitAction(_ steps: [Step]) {
+    defer {
+        if steps.count == 2, kanaMode, steps[1].confirmOnly, steps[1].key == RET { imeIdle = true }   // 文字＋確定（句読点など）
+        else if !steps.allSatisfy({ $0.text == nil && idleKeepingKeys.contains($0.key) }) { imeIdle = false }
+    }
     for s in steps {
         if !kanaMode && s.confirmOnly { continue }
         if let t = s.text {
@@ -790,6 +839,7 @@ func configureEngine() {
     resetEngine()
 }
 func resetEngine() {
+    kanchoku.reset(); imeIdle = false
     engine.reset(); editRepeat.removeAll(); flushToken &+= 1
 }
 
@@ -812,7 +862,7 @@ func emitSingle(_ code: Int64) {
         if code == SMALL_MOD_KEY && singleRomaji[code] == nil { dbg("  単打 \(nm(code)) -> 小書きキー単打（無視）"); return }
         if let r = singleRomaji[code] { dbg("  単打 \(nm(code)) -> \(r)"); emitRomaji(r) }
         else if let a = baseAction[code] { dbg("  単打 \(nm(code)) -> action"); emitAction(a) }
-        else { dbg("  単打 \(nm(code)) -> 素通し"); tapKey(Int(code)) }
+        else { dbg("  単打 \(nm(code)) -> 素通し"); imeIdle = false; tapKey(Int(code)) }
     } else {
         if eisuIsABC, let ch = eisuPlain[code] { dbg("  単打(英数) \(nm(code)) -> \(ch)"); emitUnicode(ch) }
         else { dbg("  単打(英数) \(nm(code))"); tapKey(Int(code)) }   // JISネイティブ時は実キーを送出（ショートカット互換）
@@ -823,7 +873,7 @@ func dispatch(_ decisions: [Decision], trigger: Int64? = nil) {
     for d in decisions {
         switch d {
         case .single(let c):
-            if c == SPACE { dbg("  SPACE単打 -> 空白(=変換)"); tapKey(Int(SPACE)) } else { emitSingle(c) }
+            if c == SPACE { dbg("  SPACE単打 -> 空白(=変換)"); imeIdle = false; tapKey(Int(SPACE)) } else { emitSingle(c) }
         case .chord(let keys):
             let names = keys.sorted().map(nm).joined(separator: "+")
             dbg(keys.count == 3 ? "  3キー同時 \(names)" : "  同時打鍵 \(names)")
@@ -872,6 +922,34 @@ func onKeyUp(_ code: Int64) {
     if editRepeat[code] != nil { editRepeat[code] = nil }
     dispatch(engine.keyUp(code, at: t))
     armTimer()
+}
+
+/// 漢直の処理。漢直で使ったキーなら true（ふだんの処理には渡さない）
+func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
+    if !down {
+        switch kanchoku.keyUp(code) {
+        case .pass: return false
+        case .tapTrigger: dbg("  漢直キー単独"); tapKey(Int(code))
+        default: break
+        }
+        return true
+    }
+    guard KANCHOKU_ON else { return false }
+    // 英数入力中は、漢直キーも本来の働き（かな・英数の切り替え）をする
+    if !isRepeat && (code == kanchoku.trigger || kanchoku.prefix != nil || kanchoku.held || kanchoku.numberHold) {
+        detectKanaMode(); engine.kanaMode = kanaMode
+        if !kanaMode { kanchoku.reset(); return false }
+    }
+    switch kanchoku.keyDown(code, isRepeat: isRepeat, isPressed: engine.isPressed, takeHeld: engine.takeHeld) {
+    case .pass: return false
+    case .emit(let s):
+        dispatch(engine.flush(at: nowNs()))
+        armTimer()
+        dbg("  漢直 \(nm(code)) -> \(s)")
+        emitKanchoku(s)
+    default: break
+    }
+    return true
 }
 
 // ---- 打鍵ログの再生（ターミナルから: Rin.app/Contents/MacOS/Rin --replay <ログ> [--layout <配列.json>] [--edit <編集.json>]）----
@@ -925,6 +1003,11 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     let f = event.flags
     let code = event.getIntegerValueField(.keyboardEventKeycode)
     let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+    let hasMod = f.contains(.maskCommand) || f.contains(.maskControl) || f.contains(.maskAlternate) || f.contains(.maskShift)
+    if type == .keyUp || (type == .keyDown && !hasMod) {
+        if handleKanchoku(code, down: type == .keyDown, isRepeat: isRepeat) { return nil }
+    }
+    if type == .keyDown && (hasMod || !monitored.contains(code)) { imeIdle = false; kanchoku.cancelPrefix() }
     let shiftOnly = f.contains(.maskShift) && !f.contains(.maskCommand) && !f.contains(.maskControl) && !f.contains(.maskAlternate)
     if shiftOnly && (type == .keyDown || type == .keyUp) && eisuShiftIntercept.contains(code) {
         detectKanaMode()
@@ -1117,11 +1200,12 @@ func persistEditDefinitions() {
 }
 
 final class KeyboardEditorWindowController: NSWindowController {
-    let modeControl = NSSegmentedControl(labels: ["かな配列", "編集モード"], trackingMode: .selectOne, target: nil, action: nil)
+    let modeControl = NSSegmentedControl(labels: ["かな配列", "編集モード", "漢直"], trackingMode: .selectOne, target: nil, action: nil)
     let popup = NSPopUpButton()
     let grid = KeyGridView()
     let infoLabel = NSTextField(wrappingLabelWithString: "")
     let editButtons = NSStackView()
+    let kanchokuButtons = NSStackView()
     var kanaPlanes: [(label: String, mods: [Int64])] = []
     /// 編集モードの面（アンカーのキー集合。空集合は単打の操作キー）
     var faces: [Set<Int64>] = []
@@ -1136,6 +1220,7 @@ final class KeyboardEditorWindowController: NSWindowController {
         buildUI()
     }
     var isEditMode: Bool { modeControl.selectedSegment == 1 }
+    var isKanchokuMode: Bool { modeControl.selectedSegment == 2 }
 
     func buildUI() {
         let stack = NSStackView()
@@ -1160,6 +1245,11 @@ final class KeyboardEditorWindowController: NSWindowController {
         editButtons.addArrangedSubview(NSButton(title: "新しい面を作る…", target: self, action: #selector(newFace)))
         editButtons.addArrangedSubview(NSButton(title: "一覧で編集…", target: self, action: #selector(openList)))
         stack.addArrangedSubview(editButtons)
+        kanchokuButtons.orientation = .horizontal; kanchokuButtons.spacing = 8
+        kanchokuButtons.addArrangedSubview(NSButton(title: "薙刀漢直の配列に戻す…", target: self, action: #selector(resetKanchokuLayout)))
+        kanchokuButtons.addArrangedSubview(NSButton(title: "ファイルをFinderで表示", target: self, action: #selector(revealKanchoku)))
+        kanchokuButtons.addArrangedSubview(NSButton(title: "再読み込み", target: self, action: #selector(reloadKanchoku)))
+        stack.addArrangedSubview(kanchokuButtons)
 
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
@@ -1174,8 +1264,9 @@ final class KeyboardEditorWindowController: NSWindowController {
         window?.setContentSize(stack.fittingSize)
         window?.center()
     }
-    func show(editMode: Bool) {
-        modeControl.selectedSegment = editMode ? 1 : 0
+    func show(editMode: Bool) { show(segment: editMode ? 1 : 0) }
+    func show(segment: Int) {
+        modeControl.selectedSegment = segment
         refreshAll()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
@@ -1186,11 +1277,14 @@ final class KeyboardEditorWindowController: NSWindowController {
 
     func refreshAll() {
         editButtons.isHidden = !isEditMode
+        kanchokuButtons.isHidden = !isKanchokuMode
         let sel = popup.indexOfSelectedItem
         popup.removeAllItems()
         if isEditMode {
             faces = computeFaces()
             popup.addItems(withTitles: faces.map(faceTitle))
+        } else if isKanchokuMode {
+            popup.addItems(withTitles: kanchoku.faces.map { "\($0.name)（\($0.prefix.map(keyCap).joined(separator: "・")) のあと）" })
         } else {
             kanaPlanes = [("基本面（単打）", []), ("シフト面（Space＋キー）", [SPACE])]
             for p in layoutPlanes { kanaPlanes.append(("\(p.mods.map(keyCap).joined(separator: "＋")) 同時押し — \(p.label)（自動導出）", p.mods)) }
@@ -1253,6 +1347,17 @@ final class KeyboardEditorWindowController: NSWindowController {
                 infoLabel.stringValue = "緑のキーを押しながら、ほかのキーを押したときの操作です。キーをクリックすると機能を選べます。編集モードは自分の書き方に合わせて自由に変えてかまいません。"
             }
             cells[SPACE] = .init(label: "", style: .empty)
+        } else if isKanchokuMode {
+            if let f = currentKanchokuFace {
+                for c in all {
+                    let t = f.keys[c] ?? ""
+                    if f.prefix.contains(c) { cells[c] = .init(label: t, style: .anchor) }
+                    else if !t.isEmpty { cells[c] = .init(label: t, style: .normal) }
+                }
+                infoLabel.stringValue = "漢直キーを押しながら緑のキーを打ち、続けて打ったキーの漢字が出ます。緑のキーが2つあるときは、どちらを先に打ってもかまいません（緑のキー自身の漢字は、もう一方の緑のキーのあとに打ちます）。キーをクリックすると漢字を変えられます。"
+            } else {
+                infoLabel.stringValue = "漢直の配列を読み込めませんでした（kanchoku.json）。「薙刀漢直の配列に戻す」で作り直せます。"
+            }
         } else {
             let mods = currentPlaneMods
             for c in all {
@@ -1271,7 +1376,49 @@ final class KeyboardEditorWindowController: NSWindowController {
 
     func keyClicked(_ code: Int64) {
         if code == SPACE { return }
-        if isEditMode { editActionDialog(code) } else { kanaDialog(code) }
+        if isEditMode { editActionDialog(code) } else if isKanchokuMode { kanchokuDialog(code) } else { kanaDialog(code) }
+    }
+
+    // ---- 漢直の編集 ----
+    var currentKanchokuFace: KanchokuFace? {
+        let i = popup.indexOfSelectedItem
+        return (i >= 0 && i < kanchoku.faces.count) ? kanchoku.faces[i] : nil
+    }
+    func notice(_ text: String) {
+        let e = NSAlert(); e.messageText = DISPLAY_NAME; e.informativeText = text; e.runModal()
+    }
+    func kanchokuDialog(_ code: Int64) {
+        let i = popup.indexOfSelectedItem
+        guard let f = currentKanchokuFace else { return }
+        if f.prefix == [code] { notice("このキーは2回続けて打つと取り消しになるので、漢字を割り当てられません。"); return }
+        let a = NSAlert()
+        a.messageText = "\(f.prefix.filter { $0 != code }.map(keyCap).joined(separator: "・")) のあとに \(keyCap(code))"
+        a.informativeText = "出したい漢字を入力してください。「自分」のような熟語や、記号も登録できます（20字まで）。空欄にすると割り当てを解除します。"
+        let tf = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        tf.stringValue = f.keys[code] ?? ""
+        a.accessoryView = tf
+        a.addButton(withTitle: "保存"); a.addButton(withTitle: "キャンセル")
+        a.window.initialFirstResponder = tf
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let text = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.utf16.count > 20 { notice("20字までにしてください。"); return }
+        kanchoku.faces[i].keys[code] = text.isEmpty ? nil : text
+        let ok = saveKanchoku()
+        refreshGrid()
+        infoLabel.stringValue = ok ? "保存しました → \(KANCHOKU_PATH)" : "保存に失敗しました（\(KANCHOKU_PATH)）"
+    }
+    @objc func resetKanchokuLayout() {
+        let a = NSAlert(); a.messageText = DISPLAY_NAME
+        a.informativeText = "漢直の配列を、薙刀漢直の配列（初期値）に戻します。今の配列は kanchoku.backup.json として保存されます。"
+        a.addButton(withTitle: "戻す"); a.addButton(withTitle: "キャンセル")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if !resetKanchoku() { notice("配列を戻せませんでした。") }
+        refreshAll()
+    }
+    @objc func revealKanchoku() { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: KANCHOKU_PATH)]) }
+    @objc func reloadKanchoku() {
+        if !loadKanchoku() { notice("漢直の配列ファイルを読み込めませんでした。前の配列のまま使います。\n\(KANCHOKU_PATH)") }
+        refreshAll()
     }
 
     // ---- かな配列の編集 ----
@@ -1653,6 +1800,8 @@ final class SettingsWindowController: NSWindowController {
     var layoutLabel = NSTextField(labelWithString: "")
     let layoutPopup = NSPopUpButton()
     let editPresetPopup = NSPopUpButton()
+    let kanchokuCheck = NSButton(checkboxWithTitle: "漢直を使う", target: nil, action: nil)
+    let kanchokuKeyPopup = NSPopUpButton()
     var statusLabel = NSTextField(labelWithString: "")
 
     convenience init() {
@@ -1709,6 +1858,25 @@ final class SettingsWindowController: NSWindowController {
         let kuten = NSButton(checkboxWithTitle: "句点（。）を打ったら、その場で確定する", target: self, action: #selector(confirmKutenChanged(_:)))
         kuten.state = CONFIRM_KUTEN ? .on : .off
         stack.addArrangedSubview(kuten)
+
+        stack.addArrangedSubview(NSBox.separator(width: 520))
+        section("漢直（漢字の直接入力）")
+        kanchokuCheck.target = self; kanchokuCheck.action = #selector(kanchokuChanged(_:))
+        kanchokuCheck.state = KANCHOKU_ON ? .on : .off
+        kanchokuKeyPopup.removeAllItems()
+        kanchokuKeyPopup.addItems(withTitles: KANCHOKU_TRIGGERS.map { $0.label })
+        kanchokuKeyPopup.selectItem(at: KANCHOKU_TRIGGERS.firstIndex { $0.code == kanchoku.trigger } ?? 0)
+        kanchokuKeyPopup.target = self; kanchokuKeyPopup.action = #selector(kanchokuKeyChanged)
+        let kanRow = NSStackView()
+        kanRow.orientation = .horizontal; kanRow.spacing = 8
+        kanRow.addArrangedSubview(kanchokuCheck)
+        kanRow.addArrangedSubview(NSTextField(labelWithString: "漢直キー:"))
+        kanRow.addArrangedSubview(kanchokuKeyPopup)
+        kanRow.addArrangedSubview(NSButton(title: "漢字を編集…", target: self, action: #selector(openKanchokuEditor)))
+        stack.addArrangedSubview(kanRow)
+        let number = NSButton(checkboxWithTitle: "T（算用数字）、R＋T（漢数字）を押したまま、右手で数字を続けて打つ", target: self, action: #selector(kanchokuNumberChanged(_:)))
+        number.state = kanchoku.numberHold ? .on : .off
+        stack.addArrangedSubview(number)
 
         stack.addArrangedSubview(NSBox.separator(width: 520))
         section("配列")
@@ -1798,6 +1966,19 @@ final class SettingsWindowController: NSWindowController {
     @objc func symbolFullwidthChanged(_ b: NSButton) {
         SYMBOL_FULLWIDTH = (b.state == .on)
         UserDefaults.standard.set(SYMBOL_FULLWIDTH, forKey: "symbolFullwidth")
+    }
+    @objc func kanchokuChanged(_ b: NSButton) { setKanchoku(b.state == .on) }
+    @objc func kanchokuNumberChanged(_ b: NSButton) {
+        kanchoku.reset(); kanchoku.numberHold = (b.state == .on)
+        UserDefaults.standard.set(kanchoku.numberHold, forKey: "kanchokuNumber")
+    }
+    @objc func kanchokuKeyChanged() {
+        kanchoku.reset(); kanchoku.trigger = KANCHOKU_TRIGGERS[max(0, kanchokuKeyPopup.indexOfSelectedItem)].code
+        UserDefaults.standard.set(Int(kanchoku.trigger), forKey: "kanchokuKey")
+    }
+    @objc func openKanchokuEditor() {
+        if keyboardWC == nil { keyboardWC = KeyboardEditorWindowController() }
+        keyboardWC?.show(segment: 2)
     }
     @objc func resetDefaults() {
         for p in params {
@@ -1909,11 +2090,22 @@ extension NSBox {
     }
 }
 
+/// 漢直キーに選べるキー
+let KANCHOKU_TRIGGERS: [(label: String, code: Int64)] = [("かな", 104), ("英数", 102)]
+/// 漢直のオンオフを切り替える（設定画面とメニューの両方から呼ぶ）
+func setKanchoku(_ on: Bool) {
+    KANCHOKU_ON = on
+    kanchoku.reset()
+    UserDefaults.standard.set(on, forKey: "kanchokuOn")
+    delegate.updateUI()
+}
+
 // ==== アプリ ==================================================================
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var settingsWC: SettingsWindowController?
     let enabledItem = NSMenuItem(title: "薙刀式を有効にする", action: #selector(toggleEnabled), keyEquivalent: "")
+    let kanchokuItem = NSMenuItem(title: "漢直を使う", action: #selector(toggleKanchoku), keyEquivalent: "")
     let logItem = NSMenuItem(title: "ログをファイルに記録", action: #selector(toggleLog), keyEquivalent: "")
     let loginItem = NSMenuItem(title: "ログイン時に自動起動", action: #selector(toggleLogin), keyEquivalent: "")
 
@@ -1930,6 +2122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         installDefaultLayoutIfNeeded()
+        loadKanchoku()
         let axOK = AXIsProcessTrusted()
         let listenOK = CGPreflightListenEventAccess()
         if !axOK {
@@ -1955,6 +2148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(title)
         menu.addItem(NSMenuItem.separator())
         enabledItem.target = self; menu.addItem(enabledItem)
+        kanchokuItem.target = self; menu.addItem(kanchokuItem)
         let settings = NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self; menu.addItem(settings)
         logItem.target = self; menu.addItem(logItem)
@@ -1988,6 +2182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem?.button?.appearsDisabled = !engineEnabled
         enabledItem.state = engineEnabled ? .on : .off
+        kanchokuItem.state = KANCHOKU_ON ? .on : .off
+        settingsWC?.kanchokuCheck.state = KANCHOKU_ON ? .on : .off
         logItem.state = logEnabled ? .on : .off
         loginItem.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
     }
@@ -1997,6 +2193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         resetEngine()
         updateUI()
     }
+    @objc func toggleKanchoku() { setKanchoku(!KANCHOKU_ON) }
     @objc func openSettings() {
         if settingsWC == nil { settingsWC = SettingsWindowController() }
         settingsWC?.showWindow(nil)

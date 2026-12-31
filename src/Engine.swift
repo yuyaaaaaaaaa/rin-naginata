@@ -218,6 +218,24 @@ final class ChordEngine {
         k.done = true
         return true
     }
+    /// 押したまま、まだ何も出していないキーがちょうど keys だけなら引き取る（漢直の数字の連続入力用。単打は出さない）
+    func takeHeld(_ keys: Set<Int64>) -> Bool {
+        let live = buf.filter { !$0.done }
+        guard live.count == keys.count, Set(live.map { $0.code }) == keys,
+              live.allSatisfy({ $0.up == nil && !$0.shift }) else { return false }
+        for k in live { k.done = true }
+        nextDeadline = nil
+        return true
+    }
+    /// 判定待ちのキーを、いま全部離したものとみなして確定させる（漢直の漢字より前に打ったかなを、先に出すため）
+    func flush(at t: UInt64) -> [Decision] {
+        out = []
+        fireTimers(until: t)
+        for k in buf where k.up == nil { k.up = t }
+        for L in linger.values where L.up == nil { L.up = t }
+        resolve(t); schedule(t)
+        return out
+    }
     /// 英数入力でSpaceを押しながらの記号入力に使われたSpaceを、連続シフト扱いにする
     func markSpaceAsShift() {
         for k in buf where k.code == space && k.up == nil && !k.done { k.shift = true }
