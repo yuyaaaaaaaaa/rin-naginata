@@ -758,6 +758,28 @@ func emitKanchoku(_ s: String) {
     emitUnicode(s)
     imeIdle = true
 }
+/// 漢直を取り消したことを、公式の仕様どおり「×」を一瞬出して知らせる。
+/// すぐに消すと画面に出ないまま終わるので、少し待ってから BS で消す。その前に次のキーが打たれたら、先に消す。
+let CANCEL_MARK_SEC = 0.12
+var cancelMarkToken = 0
+var cancelMarkShown = false
+func showCancelMark() {
+    clearCancelMark()
+    let idle = imeIdle
+    if let codes = kanchokuCodes("×") { codes.forEach(emitRomaji) }
+    else if idle { emitUnicode("×") }
+    else { tapKey(COLON, SFT) }   // 未確定の文字があるかもしれず「×」を差し込めないときは、キーで打てる「＊」で代える
+    imeIdle = idle
+    cancelMarkShown = true
+    cancelMarkToken &+= 1
+    let token = cancelMarkToken
+    DispatchQueue.main.asyncAfter(deadline: .now() + CANCEL_MARK_SEC) { if token == cancelMarkToken { clearCancelMark() } }
+}
+func clearCancelMark() {
+    guard cancelMarkShown else { return }
+    cancelMarkShown = false
+    tapKey(DELk)
+}
 func emitRomaji(_ r: String) { imeIdle = false; for ch in r { if let kc = charKeycode[ch] { tapKey(kc) } } }
 // 編集モードの半角記号は、かな入力時には「=」などの文字を直接差し込まず、日本語入力にキーとして送る。
 // 日本語入力が自分で受け取るので、未確定の文字の途中にも続けて入る
@@ -964,6 +986,11 @@ func handleKanchoku(_ code: Int64, down: Bool, isRepeat: Bool) -> Bool {
         armTimer()
         dbg("  漢直 \(nm(code)) -> \(s)")
         emitKanchoku(s)
+    case .cancel:
+        dispatch(engine.flush(at: nowNs()))
+        armTimer()
+        dbg("  漢直 \(nm(code)) -> 取り消し")
+        showCancelMark()
     default: break
     }
     return true
@@ -1010,6 +1037,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         return Unmanaged.passUnretained(event)
     }
     if event.getIntegerValueField(.eventSourceUserData) == SYNTH_MAGIC { return Unmanaged.passUnretained(event) }
+    if type == .keyDown { clearCancelMark() }
     if let cap = keyCapture {
         if type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
             let c = event.getIntegerValueField(.keyboardEventKeycode)
@@ -2030,7 +2058,7 @@ final class SettingsWindowController: NSWindowController {
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         func alert(_ title: String, _ text: String) { let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal() }
-        let extra = Set(kanchoku.faces.flatMap { $0.keys.values }.joined()).union(KANCHOKU_TABLE_EXTRA)
+        let extra = Set(kanchoku.faces.flatMap { $0.keys.values }.joined()).union(KANCHOKU_TABLE_EXTRA).union(["×"])
         guard let text = try? String(contentsOf: url, encoding: .utf8), let merged = KanchokuTable.merge(into: text, extra: extra) else {
             alert("ローマ字テーブルとして読み込めないファイルでした", "日本語入力の編集画面で書き出したファイルを選んでください。元のファイルは変えていません。"); return
         }

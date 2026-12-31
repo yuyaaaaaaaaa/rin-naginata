@@ -61,6 +61,7 @@ final class Kanchoku {
         case pass                  // 漢直では使わない。ふだんの処理へ渡す
         case swallow               // 漢直で使った（何も出力しない）
         case emit(String)          // 漢字を出力する
+        case cancel                // 取り消し（同じ前置キーの2連打、漢直キー直後の U）。「×」を一瞬出して知らせる
         case tapTrigger            // 漢直キーの単独押し。そのキーの本来の働きをさせる
     }
     static let keyU: Int64 = 32, keyR: Int64 = 15, keyT: Int64 = 17
@@ -93,7 +94,7 @@ final class Kanchoku {
             prefix = nil
             guard KANCHOKU_GRID.contains(code) else { return .pass }   // Space・Enter などは、取り消したうえでふだんの処理へ
             swallowed.insert(code)
-            if code == p { return .swallow }                           // 同じ前置キーの2連打＝取り消し
+            if code == p { return .cancel }                            // 同じ前置キーの2連打＝取り消し
             if let s = face(p)?.keys[code] { return .emit(s) }
             return .swallow
         }
@@ -101,7 +102,7 @@ final class Kanchoku {
             let first = !struck
             struck = true
             if face(code) != nil { prefix = code; swallowed.insert(code); return .swallow }
-            if first && code == Kanchoku.keyU { swallowed.insert(code); return .swallow }
+            if first && code == Kanchoku.keyU { swallowed.insert(code); return .cancel }
             return .pass     // 送り仮名を早めに打ったときに、かなが消えないようにする
         }
         if numberHold, let s = numberText(code, isPressed, takeHeld) { swallowed.insert(code); return .emit(s) }

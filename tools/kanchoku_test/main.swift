@@ -31,6 +31,7 @@ func run(_ script: String, number: Bool = false) -> String {
         switch k.keyDown(c, isRepeat: rep, isPressed: e.isPressed, takeHeld: e.takeHeld) {
         case .pass: if !rep { show(e.keyDown(c, at: t)) }
         case .emit(let s): show(e.flush(at: t)); out += s
+        case .cancel: show(e.flush(at: t)); out += "×"
         default: break
         }
         t += 40_000_000
@@ -62,15 +63,18 @@ check("押したまま熟語", run("漢+ F J F I 漢-"), "思考")
 check("熟語のロールオーバー", run("漢+ F+ J+ F- F+ J- I+ F- 漢- I-"), "思考")
 check("離せば薙刀式に戻る", run("漢+ F J 漢- L"), "思l")
 check("送り仮名が早くても消えない", run("漢+ F J L 漢-"), "思l")
-check("同じ前置キーの2連打は取り消し", run("漢+ F F 漢- J"), "j")
-check("取り消したあと続けて打てる", run("漢+ F F F J 漢-"), "思")
-check("直後の U は取り消し", run("漢+ U 漢- J"), "j")
+check("同じ前置キーの2連打は取り消し", run("漢+ F F 漢- J"), "×j")
+check("取り消したあと続けて打てる", run("漢+ F F F J 漢-"), "×思")
+check("直後の U は取り消し", run("漢+ U 漢- J"), "×j")
 check("漢字のあとの U は BS", run("漢+ F J U 漢-"), "思u")
 check("単独押し", run("漢+ 漢-"), "<漢>")
 check("単独の長押し", run("漢+ 漢! 漢! 漢-"), "<漢>")
 check("漢字キーの長押しで重複しない", run("漢+ F J+ J! J! J- 漢-"), "思")
 check("右手だけの面の左手側は何も出ない", run("漢+ T Q 漢- J"), "j")
 check("前置のあとの Space は変換", run("漢+ F 空 漢- J"), "空j")
+check("離してからの2連打も取り消し", run("漢+ K 漢- K J"), "×j")
+check("前のかなが先、取り消しはあと", run("C+ 漢+ F F C- 漢-"), "c×")
+check("× の綴りがある", "\(KanchokuTable.code(for: "×") != nil)", "true")
 check("数字は二打でも", run("漢+ T M T , 漢-"), "１２")
 check("漢数字", run("漢+ R , R H 漢-"), "二十")
 check("前のかなが押されたままでも、かなが先", run("C+ 漢+ F J C- 漢-"), "c思")
